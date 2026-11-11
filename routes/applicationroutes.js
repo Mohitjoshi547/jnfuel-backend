@@ -475,6 +475,221 @@ router.get("/", requireAdmin, async (req, res) => {
     });
   }
 });
+
+/* =====================================================
+   ADMIN
+   EDIT COMPLETE APPLICATION DETAILS
+===================================================== */
+
+router.patch("/:id/edit", requireAdmin, async (req, res) => {
+  try {
+    const application = await Application.findById(req.params.id).select(
+      "+aadhaarNumber"
+    );
+
+    if (!application) {
+      return res.status(404).json({
+        success: false,
+        message: "Application nahi mili.",
+      });
+    }
+
+    const body = req.body;
+
+    // Allowed application fields
+    const stringFields = [
+      "applicantName",
+      "fatherName",
+      "dateOfBirth",
+      "gender",
+      "mobile",
+      "email",
+      "businessName",
+      "preferredLocation",
+      "remarks",
+    ];
+
+    for (const field of stringFields) {
+      if (body[field] !== undefined) {
+        application[field] = String(body[field]).trim();
+      }
+    }
+
+    // Required fields validation
+    if (!application.applicantName || !application.mobile) {
+      return res.status(400).json({
+        success: false,
+        message: "Applicant name aur mobile required hain.",
+      });
+    }
+
+    // Aadhaar validation
+    if (body.aadhaarNumber !== undefined) {
+      const aadhaar = String(body.aadhaarNumber).replace(/\D/g, "");
+
+      if (aadhaar && !/^\d{12}$/.test(aadhaar)) {
+        return res.status(400).json({
+          success: false,
+          message: "Aadhaar number exactly 12 digits ka hona chahiye.",
+        });
+      }
+
+      application.aadhaarNumber = aadhaar;
+    }
+
+    // Email normalization
+    if (body.email !== undefined) {
+      application.email = String(body.email).trim().toLowerCase();
+    }
+
+    // Business model validation
+    if (body.businessModel !== undefined) {
+      const allowedModels = ["FDP", "Mini Pump", "Bowser", ""];
+
+      if (!allowedModels.includes(body.businessModel)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid business model.",
+        });
+      }
+
+      application.businessModel = body.businessModel;
+    }
+
+    // Address update
+    if (body.address && typeof body.address === "object") {
+      const addressFields = [
+        "line",
+        "villageTownCity",
+        "district",
+        "state",
+        "pinCode",
+      ];
+
+      for (const field of addressFields) {
+        if (body.address[field] !== undefined) {
+          application.address[field] = String(
+            body.address[field] || ""
+          ).trim();
+        }
+      }
+    }
+
+    // Payment details update
+    if (body.payment && typeof body.payment === "object") {
+      const paymentStringFields = [
+        "transactionId",
+        "paymentMethod",
+        "screenshot",
+        "rejectionReason",
+      ];
+
+      for (const field of paymentStringFields) {
+        if (body.payment[field] !== undefined) {
+          application.payment[field] = String(
+            body.payment[field] || ""
+          ).trim();
+        }
+      }
+
+      if (body.payment.amount !== undefined) {
+        const amount = Number(body.payment.amount);
+
+        if (!Number.isFinite(amount) || amount < 0) {
+          return res.status(400).json({
+            success: false,
+            message: "Valid payment amount enter karein.",
+          });
+        }
+
+        application.payment.amount = amount;
+      }
+
+      if (body.payment.paymentDate !== undefined) {
+        const date = body.payment.paymentDate
+          ? new Date(body.payment.paymentDate)
+          : null;
+
+        if (date && Number.isNaN(date.getTime())) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid payment date.",
+          });
+        }
+
+        application.payment.paymentDate = date;
+      }
+    }
+
+    // Allowed workflow statuses
+    const statusFields = {
+      status: [
+        "Draft",
+        "Submitted",
+        "Under Review",
+        "Documents Pending",
+        "Payment Pending",
+        "Field Verification Pending",
+        "Approved",
+        "Rejected",
+        "Agreement Pending",
+        "Certificate Issued",
+        "Completed",
+      ],
+
+      paymentStatus: [
+        "Pending",
+        "Submitted",
+        "Verified",
+        "Rejected",
+      ],
+
+      documentStatus: [
+        "Pending",
+        "Under Verification",
+        "Verified",
+        "Rejected",
+      ],
+
+      fieldVerificationStatus: [
+        "Pending",
+        "Scheduled",
+        "Completed",
+        "Rejected",
+      ],
+    };
+
+    for (const [field, allowedValues] of Object.entries(statusFields)) {
+      if (body[field] !== undefined) {
+        if (!allowedValues.includes(body[field])) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid ${field}.`,
+          });
+        }
+
+        application[field] = body[field];
+      }
+    }
+
+    await application.save();
+
+    return res.json({
+      success: true,
+      message: "Application details successfully update ho gayi hain.",
+      application,
+    });
+
+  } catch (error) {
+    console.error("Edit application error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Application details update nahi ho sakin.",
+    });
+  }
+});
+
 /* =====================================================
    ADMIN
    GENERATE AGREEMENT WITH SECURE SIGNING LINK
