@@ -99,8 +99,8 @@ async function createCertificatePDF(application, frontendUrl) {
 
   const qrBuffer = await QRCode.toBuffer(verificationUrl, {
     type: "png",
-    width: 300,
-    margin: 1,
+    width: 500,
+    margin: 3,
     errorCorrectionLevel: "H",
   });
 

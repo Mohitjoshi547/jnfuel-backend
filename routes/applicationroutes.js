@@ -1250,6 +1250,7 @@ router.patch("/:id/status", requireAdmin, async (req, res) => {
 
 router.get("/certificate/verify/:token", async (req, res) => {
   try {
+    console.log("QR TOKEN RECEIVED:", req.params.token);
     const application = await Application.findOne({
       certificateVerificationToken: req.params.token,
 
@@ -1257,6 +1258,9 @@ router.get("/certificate/verify/:token", async (req, res) => {
     }).select(
       "applicantName businessName businessModel preferredLocation address certificateNumber licenseNumber certificateDate certificateValidUpto certificateStatus applicationNumber",
     );
+    console.log("CERTIFICATE FOUND:", !!application);
+console.log("CERTIFICATE STATUS:", application?.certificateStatus);
+console.log("CERTIFICATE NUMBER:", application?.certificateNumber);
 
     if (!application) {
       return res.status(404).json({
