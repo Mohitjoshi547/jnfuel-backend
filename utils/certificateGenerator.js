@@ -1,3 +1,4 @@
+
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -156,6 +157,7 @@ async function createCertificatePDF(application, frontendUrl) {
     width: 1536,
     height: 1024,
   });
+
   // Certificate number box ka background blue
   doc.save();
   doc.rect(1245, 36, 248, 31).fill("#1454df");
@@ -206,30 +208,25 @@ async function createCertificatePDF(application, frontendUrl) {
   });
 
   /* ===================================================
-     4. DYNAMIC PLAN IN AUTHORIZATION SENTENCE
-
-     Template mein FDP printed hai.
-     Usko cover karke selected plan print karenge.
+     4. SELECTED PLAN
+     NEW TEMPLATE BLANK HORIZONTAL LINE
   =================================================== */
-  /* ===================================================
-   4. ONLY REPLACE FDP WORD
-=================================================== */
 
   doc.save();
 
-  // Template ke FDP word ko hi cover karo
+  // Blank line ke area ko clean cover karo
   doc.rect(1155, 520, 75, 38).fill("#FFFFFF");
 
   doc.restore();
 
-  // Selected plan usi jagah print karo
+  // Selected plan blank line ki jagah print hoga
   drawFitText(doc, businessPlan, {
     x: 1155,
     y: 525,
     width: 105,
     fontSize: 22,
     minFontSize: 14,
-    color: "#071B45",
+    color: "#3f11be",
   });
 
   /* ===================================================
