@@ -182,7 +182,7 @@ async function createCertificatePDF(application, frontendUrl) {
     width: 245,
     fontSize: 19,
     minFontSize: 13,
-    color: "#FFD21F",
+    color: "#071B45",
   });
 
   /* ===================================================
