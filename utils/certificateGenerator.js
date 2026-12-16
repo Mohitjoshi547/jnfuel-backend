@@ -158,7 +158,7 @@ async function createCertificatePDF(application, frontendUrl) {
   });
   // Certificate number box ka background blue
   doc.save();
-  doc.rect(1245, 36, 248, 31).fill("#071B45");
+  doc.rect(1245, 36, 248, 31).fill("#1454df");
   doc.restore();
 
   /* ===================================================
