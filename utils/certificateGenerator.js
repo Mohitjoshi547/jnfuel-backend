@@ -1,4 +1,3 @@
-
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -6,7 +5,7 @@ const QRCode = require("qrcode");
 
 const TEMPLATE_PATH = path.join(
   __dirname,
-  "../assets/JN Fuel Authorization Certificate.png"
+  "../assets/JN Fuel Authorization Certificate.png",
 );
 
 /* =====================================================
@@ -70,17 +69,13 @@ function drawFitText(doc, value, options) {
     size -= 1;
   }
 
-  doc
-    .font("Helvetica-Bold")
-    .fontSize(size)
-    .fillColor(color)
-    .text(value, x, y, {
-      width,
-      height: 35,
-      align,
-      ellipsis: true,
-      lineBreak: false,
-    });
+  doc.font("Helvetica-Bold").fontSize(size).fillColor(color).text(value, x, y, {
+    width,
+    height: 35,
+    align,
+    ellipsis: true,
+    lineBreak: false,
+  });
 }
 
 /* =====================================================
@@ -89,9 +84,7 @@ function drawFitText(doc, value, options) {
 
 async function createCertificatePDF(application, frontendUrl) {
   if (!fs.existsSync(TEMPLATE_PATH)) {
-    throw new Error(
-      "Certificate template not found: " + TEMPLATE_PATH
-    );
+    throw new Error("Certificate template not found: " + TEMPLATE_PATH);
   }
 
   if (!application?.certificateNumber) {
@@ -108,19 +101,13 @@ async function createCertificatePDF(application, frontendUrl) {
 
   const customerName = cleanText(application.applicantName);
 
-  const certificateNumber = cleanText(
-    application.certificateNumber
-  );
+  const certificateNumber = cleanText(application.certificateNumber);
 
   const businessPlan = getPlanName(application);
 
-  const issueDate = formatDate(
-    application.certificateDate || new Date()
-  );
+  const issueDate = formatDate(application.certificateDate || new Date());
 
-  const validUpto = formatDate(
-    application.certificateValidUpto
-  );
+  const validUpto = formatDate(application.certificateValidUpto);
 
   /* ===================================================
      VERIFICATION URL
@@ -132,8 +119,7 @@ async function createCertificatePDF(application, frontendUrl) {
     "http://localhost:5173"
   ).replace(/\/+$/, "");
 
-  const verificationUrl =
-    `${baseUrl}/verify/${application.certificateVerificationToken}`;
+  const verificationUrl = `${baseUrl}/verify/${application.certificateVerificationToken}`;
 
   /* ===================================================
      GENERATE QR CODE
@@ -170,6 +156,10 @@ async function createCertificatePDF(application, frontendUrl) {
     width: 1536,
     height: 1024,
   });
+  // Certificate number box ka background blue
+  doc.save();
+  doc.rect(1245, 36, 248, 31).fill("#071B45");
+  doc.restore();
 
   /* ===================================================
      1. CERTIFICATE NUMBER
@@ -182,7 +172,7 @@ async function createCertificatePDF(application, frontendUrl) {
     width: 245,
     fontSize: 19,
     minFontSize: 13,
-    color: "#071B45",
+    color: "#ffffff",
   });
 
   /* ===================================================
@@ -221,20 +211,22 @@ async function createCertificatePDF(application, frontendUrl) {
      Template mein FDP printed hai.
      Usko cover karke selected plan print karenge.
   =================================================== */
+  /* ===================================================
+   4. ONLY REPLACE FDP WORD
+=================================================== */
 
   doc.save();
 
-  doc.rect(790, 519, 670, 39).fill("#FFFFFF");
+  // Template ke FDP word ko hi cover karo
+  doc.rect(1155, 520, 75, 38).fill("#FFFFFF");
 
   doc.restore();
 
-  const authorizationText =
-    `is a recognised and approved ${businessPlan} within our network.`;
-
-  drawFitText(doc, authorizationText, {
-    x: 798,
+  // Selected plan usi jagah print karo
+  drawFitText(doc, businessPlan, {
+    x: 1155,
     y: 525,
-    width: 650,
+    width: 105,
     fontSize: 22,
     minFontSize: 14,
     color: "#071B45",
