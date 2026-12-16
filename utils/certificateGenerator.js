@@ -215,7 +215,7 @@ async function createCertificatePDF(application, frontendUrl) {
   doc.save();
 
   // Blank line ke area ko clean cover karo
-  doc.rect(1155, 520, 75, 38).fill("#FFFFFF");
+  
 
   doc.restore();
 
