@@ -206,9 +206,9 @@ async function createCertificatePDF(application, frontendUrl) {
 
   drawFitText(doc, customerName, {
     x: 360,
-    y: 521,
+    y: 525,
     width: 420,
-    fontSize: 30,
+    fontSize: 40,
     minFontSize: 20,
     color: "#071B45",
     align: "center",
