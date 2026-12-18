@@ -99,7 +99,7 @@ async function createCertificatePDF(application, frontendUrl) {
      DYNAMIC DATA
   =================================================== */
 
-  const customerName = cleanText(application.applicantName);
+  const customerName = cleanText(application.applicantName).toUpperCase();
 
   const certificateNumber = cleanText(application.certificateNumber);
 
@@ -203,13 +203,12 @@ async function createCertificatePDF(application, frontendUrl) {
   /* ===================================================
    3. CUSTOMER NAME
 =================================================== */
-
   drawFitText(doc, customerName, {
     x: 360,
     y: 530,
     width: 420,
-    fontSize: 50,
-    minFontSize: 22,
+    fontSize: 25,
+    minFontSize: 14,
     color: "#071B45",
     align: "center",
   });
@@ -230,7 +229,7 @@ async function createCertificatePDF(application, frontendUrl) {
     x: 1155,
     y: 528,
     width: 105,
-    fontSize:25,
+    fontSize: 25,
     minFontSize: 14,
     color: "#070607",
   });
