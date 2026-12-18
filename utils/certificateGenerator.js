@@ -193,19 +193,18 @@ async function createCertificatePDF(application, frontendUrl) {
   });
 
   /* ===================================================
-     3. CUSTOMER NAME
-     AFTER "THIS IS TO CERTIFY THAT"
-  =================================================== */
+   3. CUSTOMER NAME
+=================================================== */
 
-  drawFitText(doc, customerName, {
-    x: 360,
-    y: 525,
-    width: 420,
-    fontSize: 22,
-    minFontSize: 13,
-    color: "#071B45",
-    align: "center",
-  });
+drawFitText(doc, customerName, {
+  x: 360,
+  y: 521,
+  width: 420,
+  fontSize: 30,
+  minFontSize: 20,
+  color: "#071B45",
+  align: "center",
+});
 
   /* ===================================================
      4. SELECTED PLAN
