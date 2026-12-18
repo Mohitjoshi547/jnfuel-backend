@@ -1,4 +1,3 @@
-
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -164,17 +163,26 @@ async function createCertificatePDF(application, frontendUrl) {
   doc.restore();
 
   /* ===================================================
-     1. CERTIFICATE NUMBER
-     TOP RIGHT
-  =================================================== */
+   1. CERTIFICATE NUMBER
+   BLUE BACKGROUND + CENTER ALIGNMENT
+=================================================== */
 
+  // White field aur uski border ko cover karo
+  doc.save();
+
+  doc.rect(1243, 33, 253, 36).fill("#051d50");
+
+  doc.restore();
+
+  // Certificate number center mein
   drawFitText(doc, certificateNumber, {
     x: 1245,
-    y: 37,
-    width: 245,
+    y: 41,
+    width: 249,
     fontSize: 19,
     minFontSize: 13,
-    color: "#ffffff",
+    color: "#FFFFFF",
+    align: "center",
   });
 
   /* ===================================================
@@ -196,15 +204,15 @@ async function createCertificatePDF(application, frontendUrl) {
    3. CUSTOMER NAME
 =================================================== */
 
-drawFitText(doc, customerName, {
-  x: 360,
-  y: 521,
-  width: 420,
-  fontSize: 30,
-  minFontSize: 20,
-  color: "#071B45",
-  align: "center",
-});
+  drawFitText(doc, customerName, {
+    x: 360,
+    y: 521,
+    width: 420,
+    fontSize: 30,
+    minFontSize: 20,
+    color: "#071B45",
+    align: "center",
+  });
 
   /* ===================================================
      4. SELECTED PLAN
@@ -214,7 +222,6 @@ drawFitText(doc, customerName, {
   doc.save();
 
   // Blank line ke area ko clean cover karo
-  
 
   doc.restore();
 
