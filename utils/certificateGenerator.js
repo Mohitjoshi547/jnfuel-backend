@@ -228,11 +228,11 @@ async function createCertificatePDF(application, frontendUrl) {
   // Selected plan blank line ki jagah print hoga
   drawFitText(doc, businessPlan, {
     x: 1155,
-    y: 525,
+    y: 528,
     width: 105,
-    fontSize: 22,
+    fontSize: 40,
     minFontSize: 14,
-    color: "#3f11be",
+    color: "#070607",
   });
 
   /* ===================================================
