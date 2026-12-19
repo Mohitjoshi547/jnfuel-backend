@@ -13,13 +13,11 @@ async function createAgreementPDF(application) {
     // Original agreement PDF
     const agreementPath = path.join(
       __dirname,
-      "../agreements/JN Fuel Agreement.pdf"
+      "../agreements/JN Fuel Agreement.pdf",
     );
 
     if (!fs.existsSync(agreementPath)) {
-      throw new Error(
-        `Agreement PDF file nahi mili: ${agreementPath}`
-      );
+      throw new Error(`Agreement PDF file nahi mili: ${agreementPath}`);
     }
 
     const existingPdfBytes = fs.readFileSync(agreementPath);
@@ -41,13 +39,9 @@ async function createAgreementPDF(application) {
 
     const firstPage = pages[0];
 
-    const normalFont = await pdfDoc.embedFont(
-      StandardFonts.Helvetica
-    );
+    const normalFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    const boldFont = await pdfDoc.embedFont(
-      StandardFonts.HelveticaBold
-    );
+    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
     // Signature fonts
     const fontsDirectory = path.join(__dirname, "../fonts");
@@ -62,57 +56,39 @@ async function createAgreementPDF(application) {
       application?.agreement?.signatureFont || "signature-1";
 
     const selectedFontFile =
-      signatureFonts[selectedSignature] ||
-      signatureFonts["signature-1"];
+      signatureFonts[selectedSignature] || signatureFonts["signature-1"];
 
-    const selectedFontPath = path.join(
-      fontsDirectory,
-      selectedFontFile
-    );
+    const selectedFontPath = path.join(fontsDirectory, selectedFontFile);
 
     if (!fs.existsSync(selectedFontPath)) {
-      throw new Error(
-        `Signature font file nahi mili: ${selectedFontPath}`
-      );
+      throw new Error(`Signature font file nahi mili: ${selectedFontPath}`);
     }
 
     const signatureFontBytes = fs.readFileSync(selectedFontPath);
 
-    const signatureFont = await pdfDoc.embedFont(
-      signatureFontBytes
-    );
+    const signatureFont = await pdfDoc.embedFont(signatureFontBytes);
 
     // Application details
-    const applicantName = String(
-      application.applicantName || ""
-    ).trim();
+    const applicantName = String(application.applicantName || "").trim();
 
-    const fatherName = String(
-      application.fatherName || ""
-    ).trim();
+    const fatherName = String(application.fatherName || "").trim();
 
     const rawAadhaar = String(
-      application.aadhaarNumber || application.aadhaar || ""
+      application.aadhaarNumber || application.aadhaar || "",
     ).replace(/\D/g, "");
 
     // Aadhaar ko masked format mein print karein.
     // Example: XXXX-XXXX-1234
     const aadhaarNumber =
-      rawAadhaar.length === 12
-        ? `XXXX-XXXX-${rawAadhaar.slice(-4)}`
-        : "";
+      rawAadhaar.length === 12 ? `XXXX-XXXX-${rawAadhaar.slice(-4)}` : "";
 
-    const mobile = String(
-      application.mobile || ""
-    ).trim();
+    const mobile = String(application.mobile || "").trim();
 
     const applicationNumber = String(
-      application.applicationNumber || ""
+      application.applicationNumber || "",
     ).trim();
 
-    const signedBy = String(
-      application.agreement?.signedBy || ""
-    ).trim();
+    const signedBy = String(application.agreement?.signedBy || "").trim();
 
     const address = application.address || {};
 
@@ -143,11 +119,7 @@ async function createAgreementPDF(application) {
       page = firstPage,
       font,
     }) => {
-      if (
-        text === undefined ||
-        text === null ||
-        String(text).trim() === ""
-      ) {
+      if (text === undefined || text === null || String(text).trim() === "") {
         return;
       }
 
@@ -163,10 +135,7 @@ async function createAgreementPDF(application) {
     const textWidth = (text, size = 8, bold = false) => {
       const selectedFont = bold ? boldFont : normalFont;
 
-      return selectedFont.widthOfTextAtSize(
-        String(text),
-        size
-      );
+      return selectedFont.widthOfTextAtSize(String(text), size);
     };
 
     const drawFitText = ({
@@ -178,11 +147,7 @@ async function createAgreementPDF(application) {
       minSize = 5,
       bold = false,
     }) => {
-      if (
-        text === undefined ||
-        text === null ||
-        String(text).trim() === ""
-      ) {
+      if (text === undefined || text === null || String(text).trim() === "") {
         return;
       }
 
@@ -213,9 +178,7 @@ async function createAgreementPDF(application) {
       let currentLine = "";
 
       for (const word of words) {
-        const testLine = currentLine
-          ? `${currentLine} ${word}`
-          : word;
+        const testLine = currentLine ? `${currentLine} ${word}` : word;
 
         if (textWidth(testLine, size) <= maxWidth) {
           currentLine = testLine;
@@ -264,55 +227,59 @@ async function createAgreementPDF(application) {
       size: 8,
     });
 
-    // Applicant details
+    // =====================================
+    // APPLICANT DETAILS - CORRECTED ALIGNMENT
+    // =====================================
+
+    // Applicant Name - thoda neeche
     drawFitText({
       text: applicantName,
       x: 155,
-      y: 560,
+      y: 554,
       maxWidth: 125,
       size: 9,
       minSize: 6,
       bold: true,
     });
 
+    // Aadhaar - Aadhaar number wali blank line par
     drawFitText({
       text: aadhaarNumber,
-      x: 440,
+      x: 425,
       y: 557,
       maxWidth: 105,
       size: 8,
       minSize: 5,
+      bold: true,
     });
 
+    // Father Name - applicant wali line se neeche
     drawFitText({
       text: fatherName,
-      x: 75,
-      y: 545,
-      maxWidth: 105,
+      x: 35,
+      y: 535,
+      maxWidth: 250,
       size: 8,
       minSize: 5,
+      bold: true,
     });
 
-    // Address
+    // Address - father name ke neeche alag line par
     if (fullAddress) {
       const addressFontSize = 7;
+      const addressLines = wrapText(fullAddress, 525, addressFontSize);
 
-      const addressLines = wrapText(
-        fullAddress,
-        525,
-        addressFontSize
-      );
-
-      let addressY = 535;
+      let addressY = 515;
 
       for (const line of addressLines) {
-        if (addressY < 525) break;
+        if (addressY < 485) break;
 
         drawText({
           text: line,
-          x: 90,
+          x: 45,
           y: addressY,
           size: addressFontSize,
+          bold: true,
         });
 
         addressY -= 10;
@@ -343,11 +310,10 @@ async function createAgreementPDF(application) {
     if (signedBy) {
       const signatureSize = 24;
 
-      const signatureWidth =
-        signatureFont.widthOfTextAtSize(
-          signedBy,
-          signatureSize
-        );
+      const signatureWidth = signatureFont.widthOfTextAtSize(
+        signedBy,
+        signatureSize,
+      );
 
       const signatureMarginRight = 35;
       const signatureMarginBottom = 35;
@@ -363,18 +329,11 @@ async function createAgreementPDF(application) {
             ? signatureSize * (maxWidth / signatureWidth)
             : signatureSize;
 
-        const finalWidth =
-          signatureFont.widthOfTextAtSize(
-            signedBy,
-            finalSize
-          );
+        const finalWidth = signatureFont.widthOfTextAtSize(signedBy, finalSize);
 
         page.drawText(signedBy, {
           x: pageWidth - finalWidth - signatureMarginRight,
-          y: Math.min(
-            signatureMarginBottom,
-            pageHeight - 60
-          ),
+          y: Math.min(signatureMarginBottom, pageHeight - 60),
           size: finalSize,
           font: signatureFont,
           color: rgb(0, 0, 0),
@@ -398,7 +357,7 @@ async function createAgreementPDF(application) {
       pages.length,
       "Size:",
       finalPdfBuffer.length,
-      "bytes"
+      "bytes",
     );
 
     return finalPdfBuffer;
@@ -406,7 +365,7 @@ async function createAgreementPDF(application) {
     console.error(
       "Agreement PDF generation error:",
       error.message,
-      error.stack
+      error.stack,
     );
 
     throw error;
