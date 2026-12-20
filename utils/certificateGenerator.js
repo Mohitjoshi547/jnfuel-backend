@@ -1,3 +1,4 @@
+
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -5,12 +6,12 @@ const QRCode = require("qrcode");
 
 const TEMPLATE_PATH = path.join(
   __dirname,
-  "../assets/JN Fuel Authorization Certificate.png",
+  "../assets/JN Fuel Authorization Certificate.png"
 );
 
-/* =====================================================
+/* =========================================
    HELPERS
-===================================================== */
+========================================= */
 
 function cleanText(value) {
   if (value === undefined || value === null) return "";
@@ -31,6 +32,20 @@ function formatDate(date) {
   });
 }
 
+function getAddress(application) {
+  const address = application?.address || {};
+
+  return [
+    address.line,
+    address.villageTownCity,
+    address.district,
+    address.state,
+    address.pinCode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 function getPlanName(application) {
   const plan = cleanText(application?.businessModel);
 
@@ -43,75 +58,104 @@ function getPlanName(application) {
   return plans[plan] || plan || "Delivery Partner";
 }
 
-/* =====================================================
+/* =========================================
    FIT TEXT INSIDE AVAILABLE WIDTH
-===================================================== */
+========================================= */
 
-function drawFitText(doc, value, options) {
+function drawFitText(doc, value, options = {}) {
+  if (!cleanText(value)) return;
+
   const {
     x,
     y,
     width,
-    fontSize = 22,
-    minFontSize = 13,
+    fontSize = 24,
+    minFontSize = 12,
     color = "#071B45",
     align = "left",
+    font = "Helvetica-Bold",
   } = options;
 
   let size = fontSize;
 
-  doc.font("Helvetica-Bold");
+  doc.font(font);
 
-  while (
-    size > minFontSize &&
-    doc.widthOfString(value, { fontSize: size }) > width
-  ) {
+  while (size > minFontSize) {
+    doc.fontSize(size);
+
+    if (doc.widthOfString(String(value)) <= width) {
+      break;
+    }
+
     size -= 1;
   }
 
-  doc.font("Helvetica-Bold").fontSize(size).fillColor(color).text(value, x, y, {
-    width,
-    height: 35,
-    align,
-    ellipsis: true,
-    lineBreak: false,
-  });
+  doc
+    .font(font)
+    .fontSize(size)
+    .fillColor(color)
+    .text(String(value), x, y, {
+      width,
+      height: size + 12,
+      align,
+      lineBreak: false,
+      ellipsis: true,
+    });
 }
 
-/* =====================================================
+/* =========================================
    CREATE CERTIFICATE PDF
-===================================================== */
+========================================= */
 
 async function createCertificatePDF(application, frontendUrl) {
   if (!fs.existsSync(TEMPLATE_PATH)) {
-    throw new Error("Certificate template not found: " + TEMPLATE_PATH);
+    throw new Error("Certificate template not found.");
   }
 
-  if (!application?.certificateNumber) {
+  if (!application) {
+    throw new Error("Application data missing.");
+  }
+
+  if (!application.certificateNumber) {
     throw new Error("Certificate number missing.");
   }
 
-  if (!application?.certificateVerificationToken) {
+  if (!application.certificateVerificationToken) {
     throw new Error("Certificate verification token missing.");
   }
 
-  /* ===================================================
-     DYNAMIC DATA
-  =================================================== */
+  /* =======================================
+     DYNAMIC DATABASE DATA
+  ======================================= */
 
-  const customerName = cleanText(application.applicantName).toUpperCase();
+  const customerName = cleanText(
+    application.applicantName
+  ).toUpperCase();
 
-  const certificateNumber = cleanText(application.certificateNumber);
+  const certificateNumber = cleanText(
+    application.certificateNumber
+  );
 
   const businessPlan = getPlanName(application);
 
-  const issueDate = formatDate(application.certificateDate || new Date());
+  // Authorized area: database value
+  const authorizedArea = cleanText(
+    application.authorizedArea ||
+    application.preferredLocation ||
+    getAddress(application)
+  );
 
-  const validUpto = formatDate(application.certificateValidUpto);
+  const issueDate = formatDate(
+    application.certificateDate || new Date()
+  );
 
-  /* ===================================================
+  const validUpto = formatDate(
+    application.certificateValidUpto
+  );
+
+  /* =======================================
      VERIFICATION URL
-  =================================================== */
+  ======================================= */
 
   const baseUrl = (
     frontendUrl ||
@@ -119,22 +163,26 @@ async function createCertificatePDF(application, frontendUrl) {
     "http://localhost:5173"
   ).replace(/\/+$/, "");
 
-  const verificationUrl = `${baseUrl}/verify/${application.certificateVerificationToken}`;
+  const verificationUrl =
+    `${baseUrl}/verify/${application.certificateVerificationToken}`;
 
-  /* ===================================================
-     GENERATE QR CODE
-  =================================================== */
+  /* =======================================
+     QR CODE
+  ======================================= */
 
-  const qrBuffer = await QRCode.toBuffer(verificationUrl, {
-    type: "png",
-    width: 500,
-    margin: 2,
-    errorCorrectionLevel: "H",
-  });
+  const qrBuffer = await QRCode.toBuffer(
+    verificationUrl,
+    {
+      type: "png",
+      width: 500,
+      margin: 2,
+      errorCorrectionLevel: "H",
+    }
+  );
 
-  /* ===================================================
+  /* =======================================
      PDF SETUP
-  =================================================== */
+  ======================================= */
 
   const doc = new PDFDocument({
     size: [1536, 1024],
@@ -148,129 +196,111 @@ async function createCertificatePDF(application, frontendUrl) {
     margin: 0,
   });
 
-  /* ===================================================
-     ORIGINAL TEMPLATE
-  =================================================== */
-
+  // Original certificate background
   doc.image(TEMPLATE_PATH, 0, 0, {
     width: 1536,
     height: 1024,
   });
 
-  // Certificate number box ka background blue
-  doc.save();
-  doc.rect(1245, 36, 248, 31).fill("#051d50");
-  doc.restore();
+  /* =======================================
+     1. CERTIFICATE NUMBER
+     Existing white box - do not cover it
+  ======================================= */
 
-  /* ===================================================
-   1. CERTIFICATE NUMBER
-   BLUE BACKGROUND + CENTER ALIGNMENT
-=================================================== */
-
-  // White field aur uski border ko cover karo
-  doc.save();
-
-  doc.rect(1243, 33, 253, 36).fill("#051d50");
-
-  doc.restore();
-
-  // Certificate number center mein
   drawFitText(doc, certificateNumber, {
-    x: 1245,
-    y: 46,
-    width: 249,
-    fontSize: 19,
-    minFontSize: 13,
-    color: "#FFFFFF",
-    align: "center",
-  });
-
-  /* ===================================================
-     2. SELECTED BUSINESS PLAN
-     GOLDEN STRIP
-  =================================================== */
-
-  drawFitText(doc, businessPlan, {
-    x: 450,
-    y: 398,
-    width: 635,
-    fontSize: 42,
-    minFontSize: 25,
+    x: 965,
+    y: 37,
+    width: 255,
+    fontSize: 23,
+    minFontSize: 14,
     color: "#071B45",
     align: "center",
   });
 
-  /* ===================================================
-   3. CUSTOMER NAME
-=================================================== */
+  /* =======================================
+     2. CUSTOMER NAME
+     Main blank line
+  ======================================= */
+
   drawFitText(doc, customerName, {
-    x: 360,
-    y: 530,
-    width: 420,
-    fontSize: 38,
-    minFontSize: 22,
+    x: 410,
+    y: 338,
+    width: 735,
+    fontSize: 35,
+    minFontSize: 18,
     color: "#071B45",
     align: "center",
   });
 
-  /* ===================================================
-     4. SELECTED PLAN
-     NEW TEMPLATE BLANK HORIZONTAL LINE
-  =================================================== */
+  /* =======================================
+     3. BUSINESS MODEL
+     "for model" blank line
+  ======================================= */
 
-  doc.save();
-
-  // Blank line ke area ko clean cover karo
-
-  doc.restore();
-
-  // Selected plan blank line ki jagah print hoga
   drawFitText(doc, businessPlan, {
-    x: 1155,
-    y: 528,
-    width: 105,
+    x: 265,
+    y: 398,
+    width: 315,
     fontSize: 25,
     minFontSize: 14,
-    color: "#070607",
+    color: "#071B45",
+    align: "center",
   });
 
-  /* ===================================================
-     5. ISSUE DATE
-  =================================================== */
+  /* =======================================
+     4. AUTHORIZED AREA
+     "and area" blank line
+  ======================================= */
+
+  drawFitText(doc, authorizedArea, {
+    x: 755,
+    y: 398,
+    width: 680,
+    fontSize: 24,
+    minFontSize: 12,
+    color: "#071B45",
+    align: "center",
+  });
+
+  /* =======================================
+     5. DATE OF ISSUE
+  ======================================= */
 
   drawFitText(doc, issueDate, {
-    x: 570,
+    x: 675,
     y: 690,
     width: 390,
-    fontSize: 22,
+    fontSize: 25,
     minFontSize: 16,
+    color: "#071B45",
   });
 
-  /* ===================================================
+  /* =======================================
      6. VALID UP TO
-  =================================================== */
+  ======================================= */
 
   drawFitText(doc, validUpto, {
-    x: 570,
-    y: 746,
+    x: 675,
+    y: 754,
     width: 390,
-    fontSize: 22,
+    fontSize: 25,
     minFontSize: 16,
+    color: "#071B45",
   });
 
-  /* ===================================================
-     7. DYNAMIC QR CODE
-     BLANK BOX - BOTTOM LEFT
-  =================================================== */
+  /* =======================================
+     7. QR CODE
+     Bottom-left verification box
+  ======================================= */
 
-  doc.image(qrBuffer, 47, 662, {
-    width: 155,
-    height: 155,
+  doc.image(qrBuffer, 88, 650, {
+    width: 150,
+    height: 150,
   });
 
-  /* ===================================================
-     PDF BUFFER
-  =================================================== */
+  /* =======================================
+     FINISH PDF
+  ======================================= */
 
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -280,24 +310,18 @@ async function createCertificatePDF(application, frontendUrl) {
     });
 
     doc.on("end", () => {
-      try {
-        resolve(Buffer.concat(chunks));
-      } catch (error) {
-        reject(error);
-      }
+      resolve(Buffer.concat(chunks));
     });
 
-    doc.on("error", (error) => {
-      reject(error);
-    });
+    doc.on("error", reject);
 
     doc.end();
   });
 }
 
-/* =====================================================
+/* =========================================
    EXPORT
-===================================================== */
+========================================= */
 
 module.exports = {
   createCertificatePDF,
