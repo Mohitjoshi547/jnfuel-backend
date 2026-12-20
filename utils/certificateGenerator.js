@@ -46,11 +46,15 @@ function getAddress(application) {
     .join(", ");
 }
 
+/* =========================================
+   BUSINESS PLAN NAME
+========================================= */
+
 function getPlanName(application) {
   const plan = cleanText(application?.businessModel);
 
   const plans = {
-    FDP: "FDP",
+    FDP: "Fuel Delivery Partner",
     "Mini Pump": "Mini Pump",
     Bowser: "Bowser",
   };
@@ -138,7 +142,6 @@ async function createCertificatePDF(application, frontendUrl) {
 
   const businessPlan = getPlanName(application);
 
-  // Authorized area: database value
   const authorizedArea = cleanText(
     application.authorizedArea ||
     application.preferredLocation ||
@@ -204,22 +207,20 @@ async function createCertificatePDF(application, frontendUrl) {
 
   /* =======================================
      1. CERTIFICATE NUMBER
-     Existing white box - do not cover it
   ======================================= */
 
   drawFitText(doc, certificateNumber, {
-    x: 965,
-    y: 37,
-    width: 255,
-    fontSize: 23,
-    minFontSize: 14,
+    x: 1010,
+    y: 38,
+    width: 270,
+    fontSize: 20,
+    minFontSize: 13,
     color: "#071B45",
     align: "center",
   });
 
   /* =======================================
      2. CUSTOMER NAME
-     Main blank line
   ======================================= */
 
   drawFitText(doc, customerName, {
@@ -234,7 +235,7 @@ async function createCertificatePDF(application, frontendUrl) {
 
   /* =======================================
      3. BUSINESS MODEL
-     "for model" blank line
+     FDP = Fuel Delivery Partner
   ======================================= */
 
   drawFitText(doc, businessPlan, {
@@ -249,7 +250,6 @@ async function createCertificatePDF(application, frontendUrl) {
 
   /* =======================================
      4. AUTHORIZED AREA
-     "and area" blank line
   ======================================= */
 
   drawFitText(doc, authorizedArea, {
@@ -290,7 +290,6 @@ async function createCertificatePDF(application, frontendUrl) {
 
   /* =======================================
      7. QR CODE
-     Bottom-left verification box
   ======================================= */
 
   doc.image(qrBuffer, 88, 650, {
