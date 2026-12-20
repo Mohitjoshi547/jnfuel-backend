@@ -70,19 +70,7 @@ async function createAgreementPDF(application) {
 
     // Application details
     const applicantName = String(application.applicantName || "").trim();
-    // VEHICLE NUMBER - FIRST PAGE
-    if (vehicleNumber) {
-      drawFitText(
-        firstPage,
-        vehicleNumber,
-        170, // X coordinate - adjust kar lena
-        475, // Y coordinate - adjust kar lena
-        150, // Maximum width
-        9,
-        6,
-        boldFont,
-      );
-    }
+   
 
     const fatherName = String(application.fatherName || "").trim();
 
@@ -213,6 +201,16 @@ async function createAgreementPDF(application) {
 
       return lines;
     };
+    // VEHICLE NUMBER - FIRST PAGE
+drawFitText({
+  text: vehicleNumber,
+  x: 170,
+  y: 475,
+  maxWidth: 150,
+  size: 9,
+  minSize: 6,
+  bold: true,
+});
 
     // Date fields
     drawText({
