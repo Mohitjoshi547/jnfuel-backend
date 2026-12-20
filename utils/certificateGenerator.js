@@ -1,4 +1,3 @@
-
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -6,7 +5,7 @@ const QRCode = require("qrcode");
 
 const TEMPLATE_PATH = path.join(
   __dirname,
-  "../assets/JN Fuel Authorization Certificate.jpeg"
+  "../assets/JN Fuel Authorization Certificate.jpeg",
 );
 
 /* =========================================
@@ -54,12 +53,12 @@ function getPlanName(application) {
   const plan = cleanText(application?.businessModel);
 
   const plans = {
-    FDP: "Fuel Delivery Partner",
-    "Mini Pump": "Mini Pump",
-    Bowser: "Bowser",
+    FDP: "FUEL DELIVERY PARTNER",
+    "Mini Pump": "MINI PUMP",
+    Bowser: "BOWSER",
   };
 
-  return plans[plan] || plan || "Delivery Partner";
+  return plans[plan] || plan.toUpperCase() || "DELIVERY PARTNER";
 }
 
 /* =========================================
@@ -132,29 +131,21 @@ async function createCertificatePDF(application, frontendUrl) {
      DYNAMIC DATABASE DATA
   ======================================= */
 
-  const customerName = cleanText(
-    application.applicantName
-  ).toUpperCase();
+  const customerName = cleanText(application.applicantName).toUpperCase();
 
-  const certificateNumber = cleanText(
-    application.certificateNumber
-  );
+  const certificateNumber = cleanText(application.certificateNumber);
 
   const businessPlan = getPlanName(application);
 
   const authorizedArea = cleanText(
     application.authorizedArea ||
-    application.preferredLocation ||
-    getAddress(application)
-  );
+      application.preferredLocation ||
+      getAddress(application),
+  ).toUpperCase();
 
-  const issueDate = formatDate(
-    application.certificateDate || new Date()
-  );
+  const issueDate = formatDate(application.certificateDate || new Date());
 
-  const validUpto = formatDate(
-    application.certificateValidUpto
-  );
+  const validUpto = formatDate(application.certificateValidUpto);
 
   /* =======================================
      VERIFICATION URL
@@ -166,22 +157,18 @@ async function createCertificatePDF(application, frontendUrl) {
     "http://localhost:5173"
   ).replace(/\/+$/, "");
 
-  const verificationUrl =
-    `${baseUrl}/verify/${application.certificateVerificationToken}`;
+  const verificationUrl = `${baseUrl}/verify/${application.certificateVerificationToken}`;
 
   /* =======================================
      QR CODE
   ======================================= */
 
-  const qrBuffer = await QRCode.toBuffer(
-    verificationUrl,
-    {
-      type: "png",
-      width: 500,
-      margin: 2,
-      errorCorrectionLevel: "H",
-    }
-  );
+  const qrBuffer = await QRCode.toBuffer(verificationUrl, {
+    type: "png",
+    width: 500,
+    margin: 2,
+    errorCorrectionLevel: "H",
+  });
 
   /* =======================================
      PDF SETUP
@@ -207,84 +194,89 @@ async function createCertificatePDF(application, frontendUrl) {
 
   /* =======================================
      1. CERTIFICATE NUMBER
+     CENTER + BLUE
   ======================================= */
 
   drawFitText(doc, certificateNumber, {
     x: 990,
     y: 44,
     width: 240,
-    fontSize: 17,
-    minFontSize: 12,
-    color: "#071B45",
+    fontSize: 19,
+    minFontSize: 13,
+    color: "#0000FF",
     align: "center",
   });
 
   /* =======================================
      2. CUSTOMER NAME
+     SLIGHTLY SMALLER
   ======================================= */
 
   drawFitText(doc, customerName, {
     x: 410,
     y: 338,
     width: 735,
-    fontSize: 35,
-    minFontSize: 18,
+    fontSize: 29,
+    minFontSize: 16,
     color: "#071B45",
     align: "center",
   });
 
   /* =======================================
      3. BUSINESS MODEL
-     FDP = Fuel Delivery Partner
+     CAPITAL LETTERS
   ======================================= */
 
   drawFitText(doc, businessPlan, {
     x: 265,
     y: 398,
     width: 315,
-    fontSize: 25,
-    minFontSize: 14,
+    fontSize: 27,
+    minFontSize: 15,
     color: "#071B45",
     align: "center",
   });
 
   /* =======================================
      4. AUTHORIZED AREA
+     CAPITAL + LARGER SIZE
   ======================================= */
 
   drawFitText(doc, authorizedArea, {
     x: 755,
     y: 398,
     width: 680,
-    fontSize: 24,
-    minFontSize: 12,
+    fontSize: 29,
+    minFontSize: 14,
     color: "#071B45",
     align: "center",
   });
 
   /* =======================================
      5. DATE OF ISSUE
+     LARGER SIZE
   ======================================= */
 
   drawFitText(doc, issueDate, {
     x: 675,
     y: 690,
     width: 390,
-    fontSize: 25,
-    minFontSize: 16,
+    fontSize: 29,
+    minFontSize: 17,
     color: "#071B45",
   });
 
   /* =======================================
      6. VALID UP TO
+     LARGER SIZE
   ======================================= */
 
   drawFitText(doc, validUpto, {
     x: 675,
     y: 754,
     width: 390,
-    fontSize: 25,
-    minFontSize: 16,
+    fontSize: 29,
+    minFontSize: 17,
     color: "#071B45",
   });
 
