@@ -1,3 +1,4 @@
+
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -23,6 +24,23 @@ const adminRoutes = require("./routes/adminRoutes");
 const app = express();
 
 const PORT = process.env.PORT || 5000;
+
+/* ================= ROUTE DEBUG ================= */
+
+console.log(
+  "Application Routes:",
+  typeof applicationRoutes
+);
+
+console.log(
+  "Auth Routes:",
+  typeof authRoutes
+);
+
+console.log(
+  "Admin Routes:",
+  typeof adminRoutes
+);
 
 /* ================= MIDDLEWARE ================= */
 
@@ -55,6 +73,7 @@ app.use(
   "/api/auth",
   authRoutes
 );
+
 app.use(
   "/api/admin",
   adminRoutes
@@ -62,12 +81,15 @@ app.use(
 
 /* ================= DATABASE ================= */
 
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is missing in environment variables.");
+  process.exit(1);
+}
+
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
-    console.log(
-      "MongoDB connected successfully"
-    );
+    console.log("MongoDB connected successfully");
 
     app.listen(PORT, () => {
       console.log(
@@ -76,9 +98,7 @@ mongoose
     });
   })
   .catch((error) => {
-    console.error(
-      "MongoDB connection failed:"
-    );
-
-    console.error(error.message);
+    console.error("MongoDB connection failed:");
+    console.error(error);
+    process.exit(1);
   });
