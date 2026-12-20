@@ -1,4 +1,3 @@
-
 const express = require("express");
 const crypto = require("crypto");
 const QRCode = require("qrcode");
@@ -121,9 +120,7 @@ async function issueCertificate(application) {
 
   const certificateValidUpto = new Date(certificateDate);
 
-  certificateValidUpto.setFullYear(
-    certificateValidUpto.getFullYear() + 1,
-  );
+  certificateValidUpto.setFullYear(certificateValidUpto.getFullYear() + 1);
 
   const verificationToken = crypto.randomUUID();
 
@@ -274,13 +271,9 @@ router.post(
 
         aadhaarNumber: cleanAadhaar,
 
-        email: email
-          ? String(email).trim().toLowerCase()
-          : "",
+        email: email ? String(email).trim().toLowerCase() : "",
 
-        businessName: businessName
-          ? String(businessName).trim()
-          : "",
+        businessName: businessName ? String(businessName).trim() : "",
 
         vehicleNumber: String(vehicleNumber || "")
           .trim()
@@ -311,9 +304,7 @@ router.post(
           pinCode: String(address.pinCode).trim(),
         },
 
-        remarks: remarks
-          ? String(remarks).trim()
-          : "",
+        remarks: remarks ? String(remarks).trim() : "",
 
         status: "Submitted",
       });
@@ -412,55 +403,47 @@ router.post(
    GET OWN APPLICATION
 ===================================================== */
 
-router.get(
-  "/number/:applicationNumber",
-  requireCustomer,
-  async (req, res) => {
-    try {
-      if (
-        req.customer.applicationNumber !== req.params.applicationNumber
-      ) {
-        return res.status(403).json({
-          success: false,
-          message: "Aapko is application ka access nahi hai.",
-        });
-      }
-
-      const application = await Application.findOne({
-        applicationNumber: req.params.applicationNumber,
-      }).select("+aadhaarNumber");
-
-      if (!application) {
-        return res.status(404).json({
-          success: false,
-          message: "Application nahi mili.",
-        });
-      }
-
-      const applicationResponse = application.toObject();
-
-      const aadhaar = String(
-        applicationResponse.aadhaarNumber || "",
-      );
-
-      applicationResponse.aadhaarNumber = /^\d{12}$/.test(aadhaar)
-        ? `XXXX-XXXX-${aadhaar.slice(-4)}`
-        : "";
-
-      return res.json({
-        success: true,
-        application: applicationResponse,
-      });
-    } catch (error) {
-      console.error("Get customer application error:", error);
-
-      return res.status(500).json({
+router.get("/number/:applicationNumber", requireCustomer, async (req, res) => {
+  try {
+    if (req.customer.applicationNumber !== req.params.applicationNumber) {
+      return res.status(403).json({
         success: false,
-        message: "Application load nahi ho saki.",
+        message: "Aapko is application ka access nahi hai.",
       });
     }
-  },
-);
+
+    const application = await Application.findOne({
+      applicationNumber: req.params.applicationNumber,
+    }).select("+aadhaarNumber");
+
+    if (!application) {
+      return res.status(404).json({
+        success: false,
+        message: "Application nahi mili.",
+      });
+    }
+
+    const applicationResponse = application.toObject();
+
+    const aadhaar = String(applicationResponse.aadhaarNumber || "");
+
+    applicationResponse.aadhaarNumber = /^\d{12}$/.test(aadhaar)
+      ? `XXXX-XXXX-${aadhaar.slice(-4)}`
+      : "";
+
+    return res.json({
+      success: true,
+      application: applicationResponse,
+    });
+  } catch (error) {
+    console.error("Get customer application error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Application load nahi ho saki.",
+    });
+  }
+});
 
 /* =====================================================
    CUSTOMER
@@ -469,11 +452,7 @@ router.get(
 
 router.post("/:id/payment", requireCustomer, async (req, res) => {
   try {
-    const {
-      paymentTransactionId,
-      paymentDate,
-      paymentScreenshot,
-    } = req.body;
+    const { paymentTransactionId, paymentDate, paymentScreenshot } = req.body;
 
     const application = await Application.findById(req.params.id);
 
@@ -484,9 +463,7 @@ router.post("/:id/payment", requireCustomer, async (req, res) => {
       });
     }
 
-    if (
-      application.applicationNumber !== req.customer.applicationNumber
-    ) {
+    if (application.applicationNumber !== req.customer.applicationNumber) {
       return res.status(403).json({
         success: false,
         message: "Aapko is application ka access nahi hai.",
@@ -531,9 +508,7 @@ router.post("/:id/payment", requireCustomer, async (req, res) => {
 
     application.paymentAmount = amount;
     application.paymentPlan = application.businessModel;
-    application.paymentTransactionId = String(
-      paymentTransactionId,
-    ).trim();
+    application.paymentTransactionId = String(paymentTransactionId).trim();
     application.paymentDate = paymentDate;
     application.paymentScreenshot = String(paymentScreenshot).trim();
     application.paymentStatus = "Submitted";
@@ -586,7 +561,6 @@ router.get("/", requireAdmin, async (req, res) => {
    EDIT COMPLETE APPLICATION DETAILS
 ===================================================== */
 
-
 router.patch(
   "/:id/edit",
   requireAdmin,
@@ -595,9 +569,9 @@ router.patch(
     let uploadedPhoto = null;
 
     try {
-      const application = await Application.findById(
-        req.params.id,
-      ).select("+aadhaarNumber");
+      const application = await Application.findById(req.params.id).select(
+        "+aadhaarNumber",
+      );
 
       if (!application) {
         return res.status(404).json({
@@ -692,9 +666,7 @@ router.patch(
 
         for (const field of addressFields) {
           if (address[field] !== undefined) {
-            application.address[field] = String(
-              address[field] || "",
-            ).trim();
+            application.address[field] = String(address[field] || "").trim();
           }
         }
       }
@@ -749,12 +721,7 @@ router.patch(
       const statusFields = {
         status: APPLICATION_STATUSES,
 
-        paymentStatus: [
-          "Pending",
-          "Submitted",
-          "Verified",
-          "Rejected",
-        ],
+        paymentStatus: ["Pending", "Submitted", "Verified", "Rejected"],
 
         documentStatus: [
           "Pending",
@@ -832,7 +799,6 @@ router.patch(
   },
 );
 
-
 /* =====================================================
    ADMIN
    GENERATE AGREEMENT WITH SECURE SIGNING LINK
@@ -840,9 +806,9 @@ router.patch(
 
 router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
   try {
-    const application = await Application.findById(
-      req.params.id,
-    ).select("+aadhaarNumber");
+    const application = await Application.findById(req.params.id).select(
+      "+aadhaarNumber",
+    );
 
     if (!application) {
       return res.status(404).json({
@@ -915,9 +881,9 @@ router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
 
 router.get("/:id/agreement", requireCustomer, async (req, res) => {
   try {
-    const application = await Application.findById(
-      req.params.id,
-    ).select("+aadhaarNumber");
+    const application = await Application.findById(req.params.id).select(
+      "+aadhaarNumber",
+    );
 
     if (!application) {
       return res.status(404).json({
@@ -926,9 +892,7 @@ router.get("/:id/agreement", requireCustomer, async (req, res) => {
       });
     }
 
-    if (
-      application.applicationNumber !== req.customer.applicationNumber
-    ) {
+    if (application.applicationNumber !== req.customer.applicationNumber) {
       return res.status(403).json({
         success: false,
         message: "Aapko is application ka access nahi hai.",
@@ -936,9 +900,7 @@ router.get("/:id/agreement", requireCustomer, async (req, res) => {
     }
 
     if (
-      !["Sent", "Signed", "Completed"].includes(
-        application.agreementStatus,
-      )
+      !["Sent", "Signed", "Completed"].includes(application.agreementStatus)
     ) {
       return res.status(404).json({
         success: false,
@@ -952,9 +914,10 @@ router.get("/:id/agreement", requireCustomer, async (req, res) => {
       throw new Error("Agreement PDF empty hai ya generate nahi hui.");
     }
 
-    const safeApplicationNumber = String(
-      application.applicationNumber,
-    ).replace(/[^a-zA-Z0-9-_]/g, "_");
+    const safeApplicationNumber = String(application.applicationNumber).replace(
+      /[^a-zA-Z0-9-_]/g,
+      "_",
+    );
 
     res.setHeader("Content-Type", "application/pdf");
 
@@ -992,9 +955,7 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    if (
-      application.applicationNumber !== req.customer.applicationNumber
-    ) {
+    if (application.applicationNumber !== req.customer.applicationNumber) {
       return res.status(403).json({
         success: false,
         message: "Aapko is application ka access nahi hai.",
@@ -1015,11 +976,7 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    const allowedSignatureFonts = [
-      "signature-1",
-      "signature-2",
-      "signature-3",
-    ];
+    const allowedSignatureFonts = ["signature-1", "signature-2", "signature-3"];
 
     if (!allowedSignatureFonts.includes(signatureFont)) {
       return res.status(400).json({
@@ -1065,10 +1022,7 @@ function getApplicationFromSigningToken(token) {
     return null;
   }
 
-  const tokenHash = crypto
-    .createHash("sha256")
-    .update(token)
-    .digest("hex");
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
 
   return {
     signingTokenHash: tokenHash,
@@ -1142,9 +1096,8 @@ router.get("/agreement-link/:token/pdf", async (req, res) => {
       });
     }
 
-    const application = await Application.findOne(filter).select(
-      "+aadhaarNumber",
-    );
+    const application =
+      await Application.findOne(filter).select("+aadhaarNumber");
 
     if (!application) {
       return res.status(410).json({
@@ -1214,11 +1167,7 @@ router.post("/agreement-link/:token/sign", async (req, res) => {
       });
     }
 
-    const allowedSignatureFonts = [
-      "signature-1",
-      "signature-2",
-      "signature-3",
-    ];
+    const allowedSignatureFonts = ["signature-1", "signature-2", "signature-3"];
 
     if (!allowedSignatureFonts.includes(signatureFont)) {
       return res.status(400).json({
@@ -1227,10 +1176,7 @@ router.post("/agreement-link/:token/sign", async (req, res) => {
       });
     }
 
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(token)
-      .digest("hex");
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
 
     const application = await Application.findOneAndUpdate(
       {
@@ -1441,9 +1387,7 @@ router.get("/:id/certificate", requireCustomer, async (req, res) => {
       });
     }
 
-    if (
-      application.applicationNumber !== req.customer.applicationNumber
-    ) {
+    if (application.applicationNumber !== req.customer.applicationNumber) {
       return res.status(403).json({
         success: false,
         message: "Certificate access denied.",
@@ -1470,9 +1414,10 @@ router.get("/:id/certificate", requireCustomer, async (req, res) => {
       throw new Error("Certificate PDF buffer generate nahi hua.");
     }
 
-    const safeCertificateNumber = String(
-      application.certificateNumber,
-    ).replace(/[^a-zA-Z0-9-_]/g, "_");
+    const safeCertificateNumber = String(application.certificateNumber).replace(
+      /[^a-zA-Z0-9-_]/g,
+      "_",
+    );
 
     res.setHeader("Content-Type", "application/pdf");
 

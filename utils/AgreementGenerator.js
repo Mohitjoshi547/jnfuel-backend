@@ -70,6 +70,19 @@ async function createAgreementPDF(application) {
 
     // Application details
     const applicantName = String(application.applicantName || "").trim();
+    // VEHICLE NUMBER - FIRST PAGE
+    if (vehicleNumber) {
+      drawFitText(
+        firstPage,
+        vehicleNumber,
+        170, // X coordinate - adjust kar lena
+        475, // Y coordinate - adjust kar lena
+        150, // Maximum width
+        9,
+        6,
+        boldFont,
+      );
+    }
 
     const fatherName = String(application.fatherName || "").trim();
 
@@ -83,6 +96,9 @@ async function createAgreementPDF(application) {
       rawAadhaar.length === 12 ? `XXXX-XXXX-${rawAadhaar.slice(-4)}` : "";
 
     const mobile = String(application.mobile || "").trim();
+    const vehicleNumber = String(application.vehicleNumber || "")
+      .trim()
+      .toUpperCase();
 
     const applicationNumber = String(
       application.applicationNumber || "",
