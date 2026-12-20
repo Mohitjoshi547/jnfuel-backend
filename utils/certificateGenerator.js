@@ -211,7 +211,7 @@ async function createCertificatePDF(application, frontendUrl) {
 
   drawFitText(doc, certificateNumber, {
     x: 990,
-    y: 42,
+    y: 44,
     width: 240,
     fontSize: 17,
     minFontSize: 12,
