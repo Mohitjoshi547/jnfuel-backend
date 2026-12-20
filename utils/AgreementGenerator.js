@@ -256,8 +256,8 @@ async function createAgreementPDF(application) {
     // Father Name - applicant wali line se neeche
     drawFitText({
       text: fatherName,
-      x: 65,
-      y: 535,
+      x: 80,
+      y: 540,
       maxWidth: 250,
       size: 8,
       minSize: 5,
@@ -276,7 +276,7 @@ async function createAgreementPDF(application) {
 
         drawText({
           text: line,
-          x: 60,
+          x: 75,
           y: addressY,
           size: addressFontSize,
           bold: true,
