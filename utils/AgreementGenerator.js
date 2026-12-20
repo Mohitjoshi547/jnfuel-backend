@@ -257,7 +257,7 @@ async function createAgreementPDF(application) {
     drawFitText({
       text: fatherName,
       x: 80,
-      y: 540,
+      y: 510,
       maxWidth: 250,
       size: 8,
       minSize: 5,
