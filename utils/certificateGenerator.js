@@ -6,7 +6,7 @@ const QRCode = require("qrcode");
 
 const TEMPLATE_PATH = path.join(
   __dirname,
-  "../assets/JN Fuel Authorization Certificate.png"
+  "../assets/JN Fuel Authorization Certificate.jpeg"
 );
 
 /* =========================================
