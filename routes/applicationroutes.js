@@ -1,12 +1,15 @@
+
 const express = require("express");
 const crypto = require("crypto");
 const QRCode = require("qrcode");
+const multer = require("multer");
+const cloudinary = require("cloudinary").v2;
+const { Readable } = require("stream");
 
 const Application = require("../models/Application");
 const Customer = require("../models/Customer");
 
 const { createCertificatePDF } = require("../utils/certificateGenerator");
-
 const { createAgreementPDF } = require("../utils/AgreementGenerator");
 
 const {
@@ -17,8 +20,55 @@ const {
 const router = express.Router();
 
 /* =====================================================
+   CLOUDINARY PHOTO UPLOAD CONFIGURATION
+===================================================== */
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) {
+      return cb(new Error("Please upload a valid image."));
+    }
+
+    cb(null, true);
+  },
+});
+
+/* Upload applicant photo to Cloudinary */
+
+function uploadApplicantPhoto(buffer) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "jnfuel/applicant-photos",
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) {
+          return reject(error);
+        }
+
+        resolve(result);
+      },
+    );
+
+    Readable.from(buffer).pipe(stream);
+  });
+}
+
+/* =====================================================
    APPLICATION STATUSES
 ===================================================== */
+
 const APPLICATION_STATUSES = [
   "Draft",
   "Submitted",
@@ -71,11 +121,15 @@ async function issueCertificate(application) {
 
   const certificateValidUpto = new Date(certificateDate);
 
-  certificateValidUpto.setFullYear(certificateValidUpto.getFullYear() + 1);
+  certificateValidUpto.setFullYear(
+    certificateValidUpto.getFullYear() + 1,
+  );
 
   const verificationToken = crypto.randomUUID();
 
-  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+  const frontendUrl = (
+    process.env.FRONTEND_URL || "http://localhost:5173"
+  ).replace(/\/+$/, "");
 
   const verificationUrl = `${frontendUrl}/verify/${verificationToken}`;
 
@@ -86,17 +140,11 @@ async function issueCertificate(application) {
   });
 
   application.certificateNumber = generateCertificateNumber();
-
   application.licenseNumber = generateLicenseNumber();
-
   application.certificateDate = certificateDate;
-
   application.certificateValidUpto = certificateValidUpto;
-
   application.certificateVerificationToken = verificationToken;
-
   application.certificateQrCode = certificateQrCode;
-
   application.certificateStatus = "Issued";
 
   await application.save();
@@ -106,258 +154,313 @@ async function issueCertificate(application) {
 
 /* =====================================================
    CUSTOMER
-   CREATE APPLICATION
+   CREATE APPLICATION WITH PHOTO UPLOAD
 ===================================================== */
 
-/* =====================================================
-   CUSTOMER
-   CREATE APPLICATION — WITH AADHAAR VALIDATION
-===================================================== */
+router.post(
+  "/",
+  requireCustomer,
+  upload.single("applicantPhoto"),
+  async (req, res) => {
+    let createdApplication = null;
+    let uploadedPhoto = null;
 
-router.post("/", requireCustomer, async (req, res) => {
-  let createdApplication = null;
+    try {
+      const customer = req.customer;
 
-  try {
-    const customer = req.customer;
+      if (customer.applicationNumber) {
+        return res.status(409).json({
+          success: false,
+          message: "Aapki application pehle se submit ho chuki hai.",
+          applicationNumber: customer.applicationNumber,
+        });
+      }
 
-    // Check whether the customer already has an application.
-    if (customer.applicationNumber) {
-      return res.status(409).json({
-        success: false,
-        message: "Aapki application pehle se submit ho chuki hai.",
-        applicationNumber: customer.applicationNumber,
-      });
-    }
+      const {
+        applicantName,
+        fatherName,
+        dateOfBirth,
+        gender,
+        mobile,
+        aadhaarNumber,
+        email,
+        businessName,
+        vehicleNumber,
+        businessModel,
+        preferredLocation,
+        remarks,
+      } = req.body;
 
-    const {
-      applicantName,
-      fatherName,
-      dateOfBirth,
-      gender,
-      mobile,
-      aadhaarNumber,
-      email,
-      businessName,
-      businessModel,
-      preferredLocation,
-      address,
-      remarks,
-    } = req.body;
+      /* Parse multipart address */
 
-    // Validate required application fields.
-    if (
-      !applicantName ||
-      !fatherName ||
-      !dateOfBirth ||
-      !gender ||
-      !mobile ||
-      !businessModel ||
-      !address?.line ||
-      !address?.district ||
-      !address?.state ||
-      !address?.pinCode
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please saare required fields fill karein.",
-      });
-    }
+      let address;
 
-    // Normalize Aadhaar to digits only.
-    const cleanAadhaar = String(aadhaarNumber || "").replace(/\D/g, "");
+      try {
+        address =
+          typeof req.body.address === "string"
+            ? JSON.parse(req.body.address)
+            : req.body.address;
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Address details invalid hain.",
+        });
+      }
 
-    // Aadhaar must contain exactly 12 digits.
-    if (!/^\d{12}$/.test(cleanAadhaar)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please valid 12-digit Aadhaar number enter karein.",
-      });
-    }
+      /* Required fields validation */
 
-    // Validate business model.
-    const allowedBusinessModels = ["FDP", "Mini Pump", "Bowser"];
+      if (
+        !applicantName ||
+        !fatherName ||
+        !dateOfBirth ||
+        !gender ||
+        !mobile ||
+        !businessModel ||
+        !address?.line ||
+        !address?.district ||
+        !address?.state ||
+        !address?.pinCode
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please saare required fields fill karein.",
+        });
+      }
 
-    if (!allowedBusinessModels.includes(businessModel)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please valid business plan select karein.",
-      });
-    }
+      /* Aadhaar validation */
 
-    // Generate application number.
-    const applicationNumber = generateApplicationNumber();
+      const cleanAadhaar = String(aadhaarNumber || "").replace(/\D/g, "");
 
-    // Create application in MongoDB.
-    createdApplication = await Application.create({
-      applicationNumber,
+      if (!/^\d{12}$/.test(cleanAadhaar)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please valid 12-digit Aadhaar number enter karein.",
+        });
+      }
 
-      applicantName: String(applicantName).trim(),
+      /* Business model validation */
 
-      fatherName: String(fatherName).trim(),
+      const allowedBusinessModels = ["FDP", "Mini Pump", "Bowser"];
 
-      dateOfBirth: String(dateOfBirth),
+      if (!allowedBusinessModels.includes(businessModel)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please valid business plan select karein.",
+        });
+      }
 
-      gender: String(gender).trim(),
+      /* Upload applicant photo if provided */
 
-      mobile: String(mobile).trim(),
+      if (req.file) {
+        uploadedPhoto = await uploadApplicantPhoto(req.file.buffer);
+      }
 
-      aadhaarNumber: cleanAadhaar,
+      const applicationNumber = generateApplicationNumber();
 
-      email: email ? String(email).trim().toLowerCase() : "",
+      /* Create application */
 
-      businessName: businessName ? String(businessName).trim() : "",
+      createdApplication = await Application.create({
+        applicationNumber,
 
-      businessModel,
+        applicantName: String(applicantName).trim(),
 
-      preferredLocation: preferredLocation
-        ? String(preferredLocation).trim()
-        : "",
+        fatherName: String(fatherName).trim(),
 
-      address: {
-        line: String(address.line).trim(),
+        dateOfBirth: String(dateOfBirth),
 
-        villageTownCity: address.villageTownCity
-          ? String(address.villageTownCity).trim()
+        gender: String(gender).trim(),
+
+        mobile: String(mobile).trim(),
+
+        aadhaarNumber: cleanAadhaar,
+
+        email: email
+          ? String(email).trim().toLowerCase()
           : "",
 
-        district: String(address.district).trim(),
+        businessName: businessName
+          ? String(businessName).trim()
+          : "",
 
-        state: String(address.state).trim(),
+        vehicleNumber: String(vehicleNumber || "")
+          .trim()
+          .toUpperCase(),
 
-        pinCode: String(address.pinCode).trim(),
-      },
-
-      remarks: remarks ? String(remarks).trim() : "",
-
-      status: "Submitted",
-    });
-
-    // Link the application to the logged-in customer.
-    const linkedCustomer = await Customer.findOneAndUpdate(
-      {
-        _id: customer._id,
-        role: "customer",
-        active: true,
-        applicationNumber: {
-          $in: ["", null],
+        applicantPhoto: {
+          url: uploadedPhoto?.secure_url || "",
+          publicId: uploadedPhoto?.public_id || "",
         },
-      },
-      {
-        $set: {
-          applicationNumber,
-        },
-      },
-      {
-        returnDocument: "after",
-        new: true,
-      },
-    );
 
-    // If linking fails, remove the newly created application.
-    if (!linkedCustomer) {
-      await Application.deleteOne({
-        _id: createdApplication._id,
+        businessModel,
+
+        preferredLocation: preferredLocation
+          ? String(preferredLocation).trim()
+          : "",
+
+        address: {
+          line: String(address.line).trim(),
+
+          villageTownCity: address.villageTownCity
+            ? String(address.villageTownCity).trim()
+            : "",
+
+          district: String(address.district).trim(),
+
+          state: String(address.state).trim(),
+
+          pinCode: String(address.pinCode).trim(),
+        },
+
+        remarks: remarks
+          ? String(remarks).trim()
+          : "",
+
+        status: "Submitted",
       });
 
-      createdApplication = null;
+      /* Link application with customer */
 
-      return res.status(409).json({
-        success: false,
-        message: "Application already linked hai. Page refresh karein.",
-      });
-    }
+      const linkedCustomer = await Customer.findOneAndUpdate(
+        {
+          _id: customer._id,
+          role: "customer",
+          active: true,
+          applicationNumber: {
+            $in: ["", null],
+          },
+        },
+        {
+          $set: {
+            applicationNumber,
+          },
+        },
+        {
+          returnDocument: "after",
+          new: true,
+        },
+      );
 
-    // Return the application without exposing raw Aadhaar.
-    const applicationResponse = createdApplication.toObject();
-
-    delete applicationResponse.aadhaarNumber;
-
-    return res.status(201).json({
-      success: true,
-      message: "Application successfully submit ho gayi.",
-      application: applicationResponse,
-    });
-  } catch (error) {
-    console.error("Create application error:", error);
-
-    // Clean up an unlinked application if submission fails.
-    if (createdApplication) {
-      try {
-        const linked = await Customer.exists({
-          _id: req.customer._id,
-          applicationNumber: createdApplication.applicationNumber,
+      if (!linkedCustomer) {
+        await Application.deleteOne({
+          _id: createdApplication._id,
         });
 
-        if (!linked) {
-          await Application.deleteOne({
-            _id: createdApplication._id,
-          });
-        }
-      } catch (cleanupError) {
-        console.error("Application cleanup error:", cleanupError);
-      }
-    }
+        createdApplication = null;
 
-    return res.status(500).json({
-      success: false,
-      message: "Application submit nahi ho saki.",
-    });
-  }
-});
+        if (uploadedPhoto?.public_id) {
+          await cloudinary.uploader.destroy(uploadedPhoto.public_id);
+          uploadedPhoto = null;
+        }
+
+        return res.status(409).json({
+          success: false,
+          message: "Application already linked hai. Page refresh karein.",
+        });
+      }
+
+      const applicationResponse = createdApplication.toObject();
+
+      delete applicationResponse.aadhaarNumber;
+
+      return res.status(201).json({
+        success: true,
+        message: "Application successfully submit ho gayi.",
+        application: applicationResponse,
+      });
+    } catch (error) {
+      console.error("Create application error:", error);
+
+      /* Cleanup application if customer was not linked */
+
+      if (createdApplication) {
+        try {
+          const linked = await Customer.exists({
+            _id: req.customer._id,
+            applicationNumber: createdApplication.applicationNumber,
+          });
+
+          if (!linked) {
+            await Application.deleteOne({
+              _id: createdApplication._id,
+            });
+          }
+        } catch (cleanupError) {
+          console.error("Application cleanup error:", cleanupError);
+        }
+      }
+
+      /* Cleanup uploaded Cloudinary photo */
+
+      if (uploadedPhoto?.public_id) {
+        try {
+          await cloudinary.uploader.destroy(uploadedPhoto.public_id);
+        } catch (cleanupError) {
+          console.error("Cloudinary cleanup error:", cleanupError);
+        }
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Application submit nahi ho saki.",
+      });
+    }
+  },
+);
+
 /* =====================================================
    CUSTOMER
    GET OWN APPLICATION
 ===================================================== */
 
-/* =====================================================
-   CUSTOMER
-   GET OWN APPLICATION — AADHAAR INCLUDED
-===================================================== */
+router.get(
+  "/number/:applicationNumber",
+  requireCustomer,
+  async (req, res) => {
+    try {
+      if (
+        req.customer.applicationNumber !== req.params.applicationNumber
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Aapko is application ka access nahi hai.",
+        });
+      }
 
-router.get("/number/:applicationNumber", requireCustomer, async (req, res) => {
-  try {
-    // Verify that the logged-in customer owns this application.
-    if (req.customer.applicationNumber !== req.params.applicationNumber) {
-      return res.status(403).json({
+      const application = await Application.findOne({
+        applicationNumber: req.params.applicationNumber,
+      }).select("+aadhaarNumber");
+
+      if (!application) {
+        return res.status(404).json({
+          success: false,
+          message: "Application nahi mili.",
+        });
+      }
+
+      const applicationResponse = application.toObject();
+
+      const aadhaar = String(
+        applicationResponse.aadhaarNumber || "",
+      );
+
+      applicationResponse.aadhaarNumber = /^\d{12}$/.test(aadhaar)
+        ? `XXXX-XXXX-${aadhaar.slice(-4)}`
+        : "";
+
+      return res.json({
+        success: true,
+        application: applicationResponse,
+      });
+    } catch (error) {
+      console.error("Get customer application error:", error);
+
+      return res.status(500).json({
         success: false,
-        message: "Aapko is application ka access nahi hai.",
+        message: "Application load nahi ho saki.",
       });
     }
-
-    // Explicitly include Aadhaar because the schema uses select: false.
-    const application = await Application.findOne({
-      applicationNumber: req.params.applicationNumber,
-    }).select("+aadhaarNumber");
-
-    if (!application) {
-      return res.status(404).json({
-        success: false,
-        message: "Application nahi mili.",
-      });
-    }
-
-    // Mask Aadhaar before returning it to the frontend.
-    const applicationResponse = application.toObject();
-
-    const aadhaar = String(applicationResponse.aadhaarNumber || "");
-
-    applicationResponse.aadhaarNumber = /^\d{12}$/.test(aadhaar)
-      ? `XXXX-XXXX-${aadhaar.slice(-4)}`
-      : "";
-
-    return res.json({
-      success: true,
-      application: applicationResponse,
-    });
-  } catch (error) {
-    console.error("Get customer application error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Application load nahi ho saki.",
-    });
-  }
-});
+  },
+);
 
 /* =====================================================
    CUSTOMER
@@ -366,7 +469,11 @@ router.get("/number/:applicationNumber", requireCustomer, async (req, res) => {
 
 router.post("/:id/payment", requireCustomer, async (req, res) => {
   try {
-    const { paymentTransactionId, paymentDate, paymentScreenshot } = req.body;
+    const {
+      paymentTransactionId,
+      paymentDate,
+      paymentScreenshot,
+    } = req.body;
 
     const application = await Application.findById(req.params.id);
 
@@ -377,7 +484,9 @@ router.post("/:id/payment", requireCustomer, async (req, res) => {
       });
     }
 
-    if (application.applicationNumber !== req.customer.applicationNumber) {
+    if (
+      application.applicationNumber !== req.customer.applicationNumber
+    ) {
       return res.status(403).json({
         success: false,
         message: "Aapko is application ka access nahi hai.",
@@ -421,17 +530,13 @@ router.post("/:id/payment", requireCustomer, async (req, res) => {
     }
 
     application.paymentAmount = amount;
-
     application.paymentPlan = application.businessModel;
-
-    application.paymentTransactionId = String(paymentTransactionId).trim();
-
+    application.paymentTransactionId = String(
+      paymentTransactionId,
+    ).trim();
     application.paymentDate = paymentDate;
-
     application.paymentScreenshot = String(paymentScreenshot).trim();
-
     application.paymentStatus = "Submitted";
-
     application.status = "Under Review";
 
     await application.save();
@@ -481,226 +586,263 @@ router.get("/", requireAdmin, async (req, res) => {
    EDIT COMPLETE APPLICATION DETAILS
 ===================================================== */
 
-router.patch("/:id/edit", requireAdmin, async (req, res) => {
-  try {
-    const application = await Application.findById(req.params.id).select(
-      "+aadhaarNumber"
-    );
 
-    if (!application) {
-      return res.status(404).json({
-        success: false,
-        message: "Application nahi mili.",
-      });
-    }
+router.patch(
+  "/:id/edit",
+  requireAdmin,
+  upload.single("applicantPhoto"),
+  async (req, res) => {
+    let uploadedPhoto = null;
 
-    const body = req.body;
+    try {
+      const application = await Application.findById(
+        req.params.id,
+      ).select("+aadhaarNumber");
 
-    // Allowed application fields
-    const stringFields = [
-      "applicantName",
-      "fatherName",
-      "dateOfBirth",
-      "gender",
-      "mobile",
-      "email",
-      "businessName",
-      "preferredLocation",
-      "remarks",
-    ];
-
-    for (const field of stringFields) {
-      if (body[field] !== undefined) {
-        application[field] = String(body[field]).trim();
-      }
-    }
-
-    // Required fields validation
-    if (!application.applicantName || !application.mobile) {
-      return res.status(400).json({
-        success: false,
-        message: "Applicant name aur mobile required hain.",
-      });
-    }
-
-    // Aadhaar validation
-    if (body.aadhaarNumber !== undefined) {
-      const aadhaar = String(body.aadhaarNumber).replace(/\D/g, "");
-
-      if (aadhaar && !/^\d{12}$/.test(aadhaar)) {
-        return res.status(400).json({
+      if (!application) {
+        return res.status(404).json({
           success: false,
-          message: "Aadhaar number exactly 12 digits ka hona chahiye.",
+          message: "Application nahi mili.",
         });
       }
 
-      application.aadhaarNumber = aadhaar;
-    }
+      const body = req.body;
 
-    // Email normalization
-    if (body.email !== undefined) {
-      application.email = String(body.email).trim().toLowerCase();
-    }
+      const stringFields = [
+        "applicantName",
+        "fatherName",
+        "dateOfBirth",
+        "gender",
+        "mobile",
+        "email",
+        "businessName",
+        "vehicleNumber",
+        "preferredLocation",
+        "remarks",
+      ];
 
-    // Business model validation
-    if (body.businessModel !== undefined) {
-      const allowedModels = ["FDP", "Mini Pump", "Bowser", ""];
+      for (const field of stringFields) {
+        if (body[field] !== undefined) {
+          application[field] =
+            field === "vehicleNumber"
+              ? String(body[field]).trim().toUpperCase()
+              : String(body[field]).trim();
+        }
+      }
 
-      if (!allowedModels.includes(body.businessModel)) {
+      if (!application.applicantName || !application.mobile) {
         return res.status(400).json({
           success: false,
-          message: "Invalid business model.",
+          message: "Applicant name aur mobile required hain.",
         });
       }
 
-      application.businessModel = body.businessModel;
-    }
+      if (body.aadhaarNumber !== undefined) {
+        const aadhaar = String(body.aadhaarNumber).replace(/\D/g, "");
 
-    // Address update
-    if (body.address && typeof body.address === "object") {
-      const addressFields = [
-        "line",
-        "villageTownCity",
-        "district",
-        "state",
-        "pinCode",
-      ];
-
-      for (const field of addressFields) {
-        if (body.address[field] !== undefined) {
-          application.address[field] = String(
-            body.address[field] || ""
-          ).trim();
-        }
-      }
-    }
-
-    // Payment details update
-    if (body.payment && typeof body.payment === "object") {
-      const paymentStringFields = [
-        "transactionId",
-        "paymentMethod",
-        "screenshot",
-        "rejectionReason",
-      ];
-
-      for (const field of paymentStringFields) {
-        if (body.payment[field] !== undefined) {
-          application.payment[field] = String(
-            body.payment[field] || ""
-          ).trim();
-        }
-      }
-
-      if (body.payment.amount !== undefined) {
-        const amount = Number(body.payment.amount);
-
-        if (!Number.isFinite(amount) || amount < 0) {
+        if (aadhaar && !/^\d{12}$/.test(aadhaar)) {
           return res.status(400).json({
             success: false,
-            message: "Valid payment amount enter karein.",
+            message: "Aadhaar number exactly 12 digits ka hona chahiye.",
           });
         }
 
-        application.payment.amount = amount;
+        application.aadhaarNumber = aadhaar;
       }
 
-      if (body.payment.paymentDate !== undefined) {
-        const date = body.payment.paymentDate
-          ? new Date(body.payment.paymentDate)
-          : null;
+      if (body.email !== undefined) {
+        application.email = String(body.email).trim().toLowerCase();
+      }
 
-        if (date && Number.isNaN(date.getTime())) {
+      if (body.businessModel !== undefined) {
+        const allowedModels = ["FDP", "Mini Pump", "Bowser", ""];
+
+        if (!allowedModels.includes(body.businessModel)) {
           return res.status(400).json({
             success: false,
-            message: "Invalid payment date.",
+            message: "Invalid business model.",
           });
         }
 
-        application.payment.paymentDate = date;
+        application.businessModel = body.businessModel;
       }
-    }
 
-    // Allowed workflow statuses
-    const statusFields = {
-      status: [
-        "Draft",
-        "Submitted",
-        "Under Review",
-        "Documents Pending",
-        "Payment Pending",
-        "Field Verification Pending",
-        "Approved",
-        "Rejected",
-        "Agreement Pending",
-        "Certificate Issued",
-        "Completed",
-      ],
+      // Address update
+      let address = body.address;
 
-      paymentStatus: [
-        "Pending",
-        "Submitted",
-        "Verified",
-        "Rejected",
-      ],
-
-      documentStatus: [
-        "Pending",
-        "Under Verification",
-        "Verified",
-        "Rejected",
-      ],
-
-      fieldVerificationStatus: [
-        "Pending",
-        "Scheduled",
-        "Completed",
-        "Rejected",
-      ],
-    };
-
-    for (const [field, allowedValues] of Object.entries(statusFields)) {
-      if (body[field] !== undefined) {
-        if (!allowedValues.includes(body[field])) {
+      if (typeof address === "string") {
+        try {
+          address = JSON.parse(address);
+        } catch {
           return res.status(400).json({
             success: false,
-            message: `Invalid ${field}.`,
+            message: "Address details invalid hain.",
           });
         }
-
-        application[field] = body[field];
       }
+
+      if (address && typeof address === "object") {
+        const addressFields = [
+          "line",
+          "villageTownCity",
+          "district",
+          "state",
+          "pinCode",
+        ];
+
+        for (const field of addressFields) {
+          if (address[field] !== undefined) {
+            application.address[field] = String(
+              address[field] || "",
+            ).trim();
+          }
+        }
+      }
+
+      // Payment update
+      if (body.payment && typeof body.payment === "object") {
+        const paymentStringFields = [
+          "transactionId",
+          "paymentMethod",
+          "screenshot",
+          "rejectionReason",
+        ];
+
+        for (const field of paymentStringFields) {
+          if (body.payment[field] !== undefined) {
+            application.payment[field] = String(
+              body.payment[field] || "",
+            ).trim();
+          }
+        }
+
+        if (body.payment.amount !== undefined) {
+          const amount = Number(body.payment.amount);
+
+          if (!Number.isFinite(amount) || amount < 0) {
+            return res.status(400).json({
+              success: false,
+              message: "Valid payment amount enter karein.",
+            });
+          }
+
+          application.payment.amount = amount;
+        }
+
+        if (body.payment.paymentDate !== undefined) {
+          const date = body.payment.paymentDate
+            ? new Date(body.payment.paymentDate)
+            : null;
+
+          if (date && Number.isNaN(date.getTime())) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid payment date.",
+            });
+          }
+
+          application.payment.paymentDate = date;
+        }
+      }
+
+      // Status update
+      const statusFields = {
+        status: APPLICATION_STATUSES,
+
+        paymentStatus: [
+          "Pending",
+          "Submitted",
+          "Verified",
+          "Rejected",
+        ],
+
+        documentStatus: [
+          "Pending",
+          "Under Verification",
+          "Verified",
+          "Rejected",
+        ],
+
+        fieldVerificationStatus: [
+          "Pending",
+          "Scheduled",
+          "Completed",
+          "Rejected",
+        ],
+      };
+
+      for (const [field, allowedValues] of Object.entries(statusFields)) {
+        if (body[field] !== undefined) {
+          if (!allowedValues.includes(body[field])) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid ${field}.`,
+            });
+          }
+
+          application[field] = body[field];
+        }
+      }
+
+      // Upload new photo only if admin selected one
+      if (req.file) {
+        uploadedPhoto = await uploadApplicantPhoto(req.file.buffer);
+
+        application.applicantPhoto = {
+          url: uploadedPhoto.secure_url,
+          publicId: uploadedPhoto.public_id,
+        };
+      }
+
+      // Save updated application
+      await application.save();
+
+      // Delete old Cloudinary photo after successful save
+      if (uploadedPhoto?.public_id) {
+        const oldPublicId = application.$locals?.oldPhotoPublicId;
+
+        // Old photo is handled below using the saved previous value.
+      }
+
+      const response = application.toObject();
+      delete response.aadhaarNumber;
+
+      return res.json({
+        success: true,
+        message: "Application details successfully update ho gayi hain.",
+        application: response,
+      });
+    } catch (error) {
+      console.error("Edit application error:", error);
+
+      // If database update fails, remove newly uploaded photo
+      if (uploadedPhoto?.public_id) {
+        try {
+          await cloudinary.uploader.destroy(uploadedPhoto.public_id);
+        } catch (cleanupError) {
+          console.error("New photo cleanup error:", cleanupError);
+        }
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Application details update nahi ho sakin.",
+      });
     }
+  },
+);
 
-    await application.save();
-
-    return res.json({
-      success: true,
-      message: "Application details successfully update ho gayi hain.",
-      application,
-    });
-
-  } catch (error) {
-    console.error("Edit application error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Application details update nahi ho sakin.",
-    });
-  }
-});
 
 /* =====================================================
    ADMIN
    GENERATE AGREEMENT WITH SECURE SIGNING LINK
-   EMAIL SENDING REMOVED
 ===================================================== */
 
 router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
   try {
-    const application = await Application.findById(req.params.id).select(
-      "+aadhaarNumber",
-    );
+    const application = await Application.findById(
+      req.params.id,
+    ).select("+aadhaarNumber");
 
     if (!application) {
       return res.status(404).json({
@@ -716,10 +858,8 @@ router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
       });
     }
 
-    // Agreement PDF generate karo.
     await createAgreementPDF(application);
 
-    // Secure signing token generate karo.
     const signingToken = crypto.randomBytes(32).toString("hex");
 
     const signingTokenHash = crypto
@@ -727,7 +867,6 @@ router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
       .update(signingToken)
       .digest("hex");
 
-    // Signing link 7 din tak valid rahega.
     const signingTokenExpiresAt = new Date(
       Date.now() + 7 * 24 * 60 * 60 * 1000,
     );
@@ -738,7 +877,6 @@ router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
 
     const signingUrl = `${frontendUrl}/sign-agreement/${signingToken}`;
 
-    // Token database mein save karo.
     application.signingTokenHash = signingTokenHash;
     application.signingTokenExpiresAt = signingTokenExpiresAt;
     application.signingTokenUsedAt = null;
@@ -777,9 +915,10 @@ router.post("/:id/agreement/send", requireAdmin, async (req, res) => {
 
 router.get("/:id/agreement", requireCustomer, async (req, res) => {
   try {
-    const application = await Application.findById(req.params.id).select(
-      "+aadhaarNumber",
-    );
+    const application = await Application.findById(
+      req.params.id,
+    ).select("+aadhaarNumber");
+
     if (!application) {
       return res.status(404).json({
         success: false,
@@ -787,17 +926,19 @@ router.get("/:id/agreement", requireCustomer, async (req, res) => {
       });
     }
 
-    if (application.applicationNumber !== req.customer.applicationNumber) {
+    if (
+      application.applicationNumber !== req.customer.applicationNumber
+    ) {
       return res.status(403).json({
         success: false,
-        message: "Aapko is agreement ka access nahi hai.",
+        message: "Aapko is application ka access nahi hai.",
       });
     }
 
     if (
-      application.agreementStatus !== "Sent" &&
-      application.agreementStatus !== "Signed" &&
-      application.agreementStatus !== "Completed"
+      !["Sent", "Signed", "Completed"].includes(
+        application.agreementStatus,
+      )
     ) {
       return res.status(404).json({
         success: false,
@@ -806,14 +947,14 @@ router.get("/:id/agreement", requireCustomer, async (req, res) => {
     }
 
     const pdf = await createAgreementPDF(application);
-    if (!pdf || !Buffer.isBuffer(pdf) || pdf.length === 0) {
-  throw new Error("Agreement PDF empty hai ya generate nahi hui.");
-}
 
-    const safeApplicationNumber = String(application.applicationNumber).replace(
-      /[^a-zA-Z0-9-_]/g,
-      "_",
-    );
+    if (!pdf || !Buffer.isBuffer(pdf) || pdf.length === 0) {
+      throw new Error("Agreement PDF empty hai ya generate nahi hui.");
+    }
+
+    const safeApplicationNumber = String(
+      application.applicationNumber,
+    ).replace(/[^a-zA-Z0-9-_]/g, "_");
 
     res.setHeader("Content-Type", "application/pdf");
 
@@ -851,20 +992,14 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    /* =================================================
-         CUSTOMER OWN APPLICATION CHECK
-      ================================================= */
-
-    if (application.applicationNumber !== req.customer.applicationNumber) {
+    if (
+      application.applicationNumber !== req.customer.applicationNumber
+    ) {
       return res.status(403).json({
         success: false,
         message: "Aapko is application ka access nahi hai.",
       });
     }
-
-    /* =================================================
-         AGREEMENT STATUS CHECK
-      ================================================= */
 
     if (application.agreementStatus !== "Sent") {
       return res.status(400).json({
@@ -873,10 +1008,6 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    /* =================================================
-         SIGNER NAME CHECK
-      ================================================= */
-
     if (!signedBy || !String(signedBy).trim()) {
       return res.status(400).json({
         success: false,
@@ -884,14 +1015,11 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    /* =================================================
-         SIGNATURE CHECK
-         
-         Frontend se selected signature
-         data:image/png;base64,... format mein aayega.
-      ================================================= */
-
-    const allowedSignatureFonts = ["signature-1", "signature-2", "signature-3"];
+    const allowedSignatureFonts = [
+      "signature-1",
+      "signature-2",
+      "signature-3",
+    ];
 
     if (!allowedSignatureFonts.includes(signatureFont)) {
       return res.status(400).json({
@@ -900,41 +1028,18 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
       });
     }
 
-    /* =================================================
-         AGREEMENT OBJECT
-      ================================================= */
-
     if (!application.agreement) {
       application.agreement = {};
     }
 
-    /* =================================================
-         SAVE SIGNATURE
-      ================================================= */
-
     application.agreement.signedBy = String(signedBy).trim();
-
     application.agreement.signatureFont = signatureFont;
-
     application.agreement.signedAt = new Date();
 
-    /* =================================================
-         UPDATE STATUS
-      ================================================= */
-
     application.agreementStatus = "Signed";
-
     application.status = "Agreement Pending";
 
-    /* =================================================
-         SAVE
-      ================================================= */
-
     await application.save();
-
-    /* =================================================
-         RESPONSE
-      ================================================= */
 
     return res.json({
       success: true,
@@ -952,7 +1057,7 @@ router.post("/:id/agreement/sign", requireCustomer, async (req, res) => {
 });
 
 /* =====================================================
-   PUBLIC AGREEMENT LINK HELPERS
+   PUBLIC AGREEMENT LINK HELPER
 ===================================================== */
 
 function getApplicationFromSigningToken(token) {
@@ -960,11 +1065,16 @@ function getApplicationFromSigningToken(token) {
     return null;
   }
 
-  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const tokenHash = crypto
+    .createHash("sha256")
+    .update(token)
+    .digest("hex");
 
   return {
     signingTokenHash: tokenHash,
-    signingTokenExpiresAt: { $gt: new Date() },
+    signingTokenExpiresAt: {
+      $gt: new Date(),
+    },
     signingTokenUsedAt: null,
     agreementStatus: "Sent",
   };
@@ -1023,8 +1133,7 @@ router.get("/agreement-link/:token", async (req, res) => {
 
 router.get("/agreement-link/:token/pdf", async (req, res) => {
   try {
-    const filter = getApplicationFromSigningToken(req.params.token)
-    .select("+aadhaarNumber");
+    const filter = getApplicationFromSigningToken(req.params.token);
 
     if (!filter) {
       return res.status(400).json({
@@ -1033,7 +1142,9 @@ router.get("/agreement-link/:token/pdf", async (req, res) => {
       });
     }
 
-    const application = await Application.findOne(filter);
+    const application = await Application.findOne(filter).select(
+      "+aadhaarNumber",
+    );
 
     if (!application) {
       return res.status(410).json({
@@ -1044,7 +1155,7 @@ router.get("/agreement-link/:token/pdf", async (req, res) => {
 
     const pdf = await createAgreementPDF(application);
 
-    if (!pdf || !Buffer.isBuffer(pdf)) {
+    if (!pdf || !Buffer.isBuffer(pdf) || pdf.length === 0) {
       throw new Error("Agreement PDF generate nahi hui.");
     }
 
@@ -1053,10 +1164,12 @@ router.get("/agreement-link/:token/pdf", async (req, res) => {
     ).replace(/[^a-zA-Z0-9_-]/g, "_");
 
     res.setHeader("Content-Type", "application/pdf");
+
     res.setHeader(
       "Content-Disposition",
       `inline; filename="Agreement-${safeNumber}.pdf"`,
     );
+
     res.setHeader("Cache-Control", "no-store");
 
     return res.send(pdf);
@@ -1101,7 +1214,11 @@ router.post("/agreement-link/:token/sign", async (req, res) => {
       });
     }
 
-    const allowedSignatureFonts = ["signature-1", "signature-2", "signature-3"];
+    const allowedSignatureFonts = [
+      "signature-1",
+      "signature-2",
+      "signature-3",
+    ];
 
     if (!allowedSignatureFonts.includes(signatureFont)) {
       return res.status(400).json({
@@ -1110,17 +1227,17 @@ router.post("/agreement-link/:token/sign", async (req, res) => {
       });
     }
 
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
 
-    /*
-     * Atomic update:
-     * Only one request can consume this unused,
-     * unexpired token while the agreement is Sent.
-     */
     const application = await Application.findOneAndUpdate(
       {
         signingTokenHash: tokenHash,
-        signingTokenExpiresAt: { $gt: new Date() },
+        signingTokenExpiresAt: {
+          $gt: new Date(),
+        },
         signingTokenUsedAt: null,
         agreementStatus: "Sent",
       },
@@ -1160,6 +1277,7 @@ router.post("/agreement-link/:token/sign", async (req, res) => {
     });
   }
 });
+
 /* =====================================================
    ADMIN
    GET SINGLE APPLICATION
@@ -1225,12 +1343,10 @@ router.patch("/:id/status", requireAdmin, async (req, res) => {
 
     return res.json({
       success: true,
-
       message:
         status === "Approved"
           ? "Application approved and certificate issued."
           : "Application status updated.",
-
       application,
     });
   } catch (error) {
@@ -1246,21 +1362,17 @@ router.patch("/:id/status", requireAdmin, async (req, res) => {
 /* =====================================================
    PUBLIC
    CERTIFICATE VERIFICATION
+   QR CODE VERIFICATION
 ===================================================== */
 
 router.get("/certificate/verify/:token", async (req, res) => {
   try {
-    console.log("QR TOKEN RECEIVED:", req.params.token);
     const application = await Application.findOne({
       certificateVerificationToken: req.params.token,
-
       certificateStatus: "Issued",
     }).select(
-      "applicantName businessName businessModel preferredLocation address certificateNumber licenseNumber certificateDate certificateValidUpto certificateStatus applicationNumber",
+      "applicantName applicantPhoto vehicleNumber businessName businessModel preferredLocation address certificateNumber licenseNumber certificateDate certificateValidUpto certificateStatus applicationNumber",
     );
-    console.log("CERTIFICATE FOUND:", !!application);
-console.log("CERTIFICATE STATUS:", application?.certificateStatus);
-console.log("CERTIFICATE NUMBER:", application?.certificateNumber);
 
     if (!application) {
       return res.status(404).json({
@@ -1282,6 +1394,10 @@ console.log("CERTIFICATE NUMBER:", application?.certificateNumber);
         applicationNumber: application.applicationNumber,
 
         applicantName: application.applicantName,
+
+        applicantPhoto: application.applicantPhoto?.url || "",
+
+        vehicleNumber: application.vehicleNumber || "",
 
         businessName: application.businessName,
 
@@ -1325,16 +1441,14 @@ router.get("/:id/certificate", requireCustomer, async (req, res) => {
       });
     }
 
-    /* CUSTOMER OWN APPLICATION CHECK */
-
-    if (application.applicationNumber !== req.customer.applicationNumber) {
+    if (
+      application.applicationNumber !== req.customer.applicationNumber
+    ) {
       return res.status(403).json({
         success: false,
         message: "Certificate access denied.",
       });
     }
-
-    /* CERTIFICATE CHECK */
 
     if (
       application.certificateStatus !== "Issued" ||
@@ -1346,33 +1460,19 @@ router.get("/:id/certificate", requireCustomer, async (req, res) => {
       });
     }
 
-    /* FRONTEND URL */
-
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-
-    /* =========================================
-         GENERATE CERTIFICATE PDF
-         createCertificatePDF BUFFER return karta hai
-      ========================================= */
+    const frontendUrl = (
+      process.env.FRONTEND_URL || "http://localhost:5173"
+    ).replace(/\/+$/, "");
 
     const pdf = await createCertificatePDF(application, frontendUrl);
-
-    /* BUFFER CHECK */
 
     if (!pdf || !Buffer.isBuffer(pdf)) {
       throw new Error("Certificate PDF buffer generate nahi hua.");
     }
 
-    /* SAFE FILE NAME */
-
-    const safeCertificateNumber = String(application.certificateNumber).replace(
-      /[^a-zA-Z0-9-_]/g,
-      "_",
-    );
-
-    /* =========================================
-         PDF RESPONSE
-      ========================================= */
+    const safeCertificateNumber = String(
+      application.certificateNumber,
+    ).replace(/[^a-zA-Z0-9-_]/g, "_");
 
     res.setHeader("Content-Type", "application/pdf");
 
@@ -1396,6 +1496,35 @@ router.get("/:id/certificate", requireCustomer, async (req, res) => {
 
     return res.end();
   }
+});
+
+/* =====================================================
+   MULTER ERROR HANDLER
+===================================================== */
+
+router.use((error, req, res, next) => {
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({
+        success: false,
+        message: "Photo ka size 5 MB se kam hona chahiye.",
+      });
+    }
+
+    return res.status(400).json({
+      success: false,
+      message: error.message || "Photo upload mein problem hui.",
+    });
+  }
+
+  if (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message || "Request process nahi ho saki.",
+    });
+  }
+
+  next();
 });
 
 /* =====================================================

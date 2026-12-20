@@ -46,13 +46,33 @@ const applicationSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    /* APPLICANT PHOTO */
 
+    applicantPhoto: {
+      url: {
+        type: String,
+        default: "",
+        trim: true,
+      },
+
+      publicId: {
+        type: String,
+        default: "",
+        trim: true,
+      },
+    },
     /* BUSINESS DETAILS */
 
     businessName: {
       type: String,
       default: "",
       trim: true,
+    },
+    vehicleNumber: {
+      type: String,
+      default: "",
+      trim: true,
+      uppercase: true,
     },
 
     businessModel: {
