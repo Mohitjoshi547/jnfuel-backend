@@ -204,8 +204,8 @@ async function createAgreementPDF(application) {
     // VEHICLE NUMBER - FIRST PAGE
 drawFitText({
   text: vehicleNumber,
-  x: 170,
-  y: 475,
+  x: 220,
+  y: 320,
   maxWidth: 150,
   size: 9,
   minSize: 6,
