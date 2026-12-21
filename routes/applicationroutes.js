@@ -1254,56 +1254,364 @@ router.get("/:id", requireAdmin, async (req, res) => {
   }
 });
 
+
 /* =====================================================
    ADMIN
-   UPDATE APPLICATION STATUS
+   EDIT COMPLETE APPLICATION DETAILS
 ===================================================== */
 
-router.patch("/:id/status", requireAdmin, async (req, res) => {
-  try {
-    const { status } = req.body;
+router.patch(
+  "/:id/edit",
+  requireAdmin,
+  upload.single("applicantPhoto"),
+  async (req, res) => {
+    let uploadedPhoto = null;
+    let oldPhotoPublicId = "";
 
-    if (!APPLICATION_STATUSES.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid application status.",
-      });
-    }
+    try {
+      const application = await Application.findById(
+        req.params.id
+      ).select("+aadhaarNumber");
 
-    const application = await Application.findById(req.params.id);
+      if (!application) {
+        return res.status(404).json({
+          success: false,
+          message: "Application nahi mili.",
+        });
+      }
 
-    if (!application) {
-      return res.status(404).json({
-        success: false,
-        message: "Application nahi mili.",
-      });
-    }
+      const body = req.body || {};
 
-    application.status = status;
+      /* =====================================
+         PARSE ADDRESS
+      ===================================== */
 
-    if (status === "Approved") {
-      await issueCertificate(application);
-    } else {
+      let address = body.address;
+
+      if (typeof address === "string") {
+        try {
+          address = JSON.parse(address);
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Address details invalid hain.",
+          });
+        }
+      }
+
+      /* =====================================
+         PARSE PAYMENT
+      ===================================== */
+
+      let payment = body.payment;
+
+      if (typeof payment === "string") {
+        try {
+          payment = JSON.parse(payment);
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Payment details invalid hain.",
+          });
+        }
+      }
+
+      /* =====================================
+         STRING FIELDS
+      ===================================== */
+
+      const stringFields = [
+        "applicantName",
+        "fatherName",
+        "dateOfBirth",
+        "gender",
+        "mobile",
+        "email",
+        "businessName",
+        "vehicleNumber",
+        "preferredLocation",
+        "remarks",
+      ];
+
+      for (const field of stringFields) {
+        if (body[field] !== undefined) {
+          let value = String(body[field]).trim();
+
+          if (field === "vehicleNumber") {
+            value = value.toUpperCase();
+          }
+
+          if (field === "email") {
+            value = value.toLowerCase();
+          }
+
+          application[field] = value;
+        }
+      }
+
+      if (!application.applicantName || !application.mobile) {
+        return res.status(400).json({
+          success: false,
+          message: "Applicant name aur mobile required hain.",
+        });
+      }
+
+      /* =====================================
+         AADHAAR VALIDATION
+      ===================================== */
+
+      if (body.aadhaarNumber !== undefined) {
+        const aadhaar = String(body.aadhaarNumber)
+          .replace(/\D/g, "");
+
+        if (aadhaar && !/^\d{12}$/.test(aadhaar)) {
+          return res.status(400).json({
+            success: false,
+            message: "Aadhaar number exactly 12 digits ka hona chahiye.",
+          });
+        }
+
+        application.aadhaarNumber = aadhaar;
+      }
+
+      /* =====================================
+         BUSINESS MODEL
+      ===================================== */
+
+      if (body.businessModel !== undefined) {
+        const allowedModels = [
+          "FDP",
+          "Mini Pump",
+          "Bowser",
+          "",
+        ];
+
+        if (!allowedModels.includes(body.businessModel)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid business model.",
+          });
+        }
+
+        application.businessModel = body.businessModel;
+      }
+
+      /* =====================================
+         ADDRESS UPDATE
+      ===================================== */
+
+      if (address && typeof address === "object") {
+        application.address = application.address || {};
+
+        const addressFields = [
+          "line",
+          "villageTownCity",
+          "district",
+          "state",
+          "pinCode",
+        ];
+
+        for (const field of addressFields) {
+          if (address[field] !== undefined) {
+            application.address[field] = String(
+              address[field] || ""
+            ).trim();
+          }
+        }
+      }
+
+      /* =====================================
+         PAYMENT UPDATE
+      ===================================== */
+
+      if (payment && typeof payment === "object") {
+        application.payment = application.payment || {};
+
+        const paymentStringFields = [
+          "transactionId",
+          "paymentMethod",
+          "screenshot",
+          "rejectionReason",
+        ];
+
+        for (const field of paymentStringFields) {
+          if (payment[field] !== undefined) {
+            application.payment[field] = String(
+              payment[field] || ""
+            ).trim();
+          }
+        }
+
+        if (payment.amount !== undefined) {
+          const amount = Number(payment.amount);
+
+          if (!Number.isFinite(amount) || amount < 0) {
+            return res.status(400).json({
+              success: false,
+              message: "Valid payment amount enter karein.",
+            });
+          }
+
+          application.payment.amount = amount;
+        }
+
+        if (payment.paymentDate !== undefined) {
+          const date = payment.paymentDate
+            ? new Date(payment.paymentDate)
+            : null;
+
+          if (date && Number.isNaN(date.getTime())) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid payment date.",
+            });
+          }
+
+          application.payment.paymentDate = date;
+        }
+      }
+
+      /* =====================================
+         STATUS UPDATE
+      ===================================== */
+
+      const statusFields = {
+        status: APPLICATION_STATUSES,
+
+        paymentStatus: [
+          "Pending",
+          "Submitted",
+          "Verified",
+          "Rejected",
+        ],
+
+        documentStatus: [
+          "Pending",
+          "Under Verification",
+          "Verified",
+          "Rejected",
+        ],
+
+        fieldVerificationStatus: [
+          "Pending",
+          "Scheduled",
+          "Completed",
+          "Rejected",
+        ],
+      };
+
+      for (const [field, allowedValues] of Object.entries(
+        statusFields
+      )) {
+        if (body[field] !== undefined) {
+          if (!allowedValues.includes(body[field])) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid ${field}.`,
+            });
+          }
+
+          application[field] = body[field];
+        }
+      }
+
+      /* =====================================
+         APPLICANT PHOTO UPDATE
+      ===================================== */
+
+      if (req.file) {
+        // Purani photo ka ID pehle save karo
+        oldPhotoPublicId =
+          application.applicantPhoto?.publicId || "";
+
+        // Nayi photo Cloudinary par upload karo
+        uploadedPhoto = await uploadApplicantPhoto(
+          req.file.buffer
+        );
+
+        if (
+          !uploadedPhoto ||
+          !uploadedPhoto.secure_url ||
+          !uploadedPhoto.public_id
+        ) {
+          throw new Error("Applicant photo upload nahi ho saki.");
+        }
+
+        application.applicantPhoto = {
+          url: uploadedPhoto.secure_url,
+          publicId: uploadedPhoto.public_id,
+        };
+      }
+
+      /* =====================================
+         SAVE APPLICATION
+      ===================================== */
+
       await application.save();
+
+      // Database save successful hone ke baad
+      // purani photo Cloudinary se delete karo.
+      if (
+        uploadedPhoto?.public_id &&
+        oldPhotoPublicId &&
+        oldPhotoPublicId !== uploadedPhoto.public_id
+      ) {
+        try {
+          await cloudinary.uploader.destroy(
+            oldPhotoPublicId
+          );
+        } catch (deleteError) {
+          console.error(
+            "Old applicant photo delete error:",
+            deleteError
+          );
+        }
+      }
+
+      /* =====================================
+         RESPONSE
+      ===================================== */
+
+      const response = application.toObject();
+
+      delete response.aadhaarNumber;
+
+      return res.json({
+        success: true,
+        message: "Application details successfully update ho gayi hain.",
+        application: response,
+      });
+
+    } catch (error) {
+      console.error(
+        "Edit application error:",
+        error
+      );
+
+      // Save fail hone par nayi uploaded photo cleanup karo
+      if (uploadedPhoto?.public_id) {
+        try {
+          await cloudinary.uploader.destroy(
+            uploadedPhoto.public_id
+          );
+        } catch (cleanupError) {
+          console.error(
+            "New photo cleanup error:",
+            cleanupError
+          );
+        }
+      }
+
+      return res.status(500).json({
+        success: false,
+        message:
+          error.message ||
+          "Application details update nahi ho sakin.",
+      });
     }
-
-    return res.json({
-      success: true,
-      message:
-        status === "Approved"
-          ? "Application approved and certificate issued."
-          : "Application status updated.",
-      application,
-    });
-  } catch (error) {
-    console.error("Application status update error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Status update nahi ho saka.",
-    });
   }
-});
+);
+
 
 /* =====================================================
    PUBLIC
