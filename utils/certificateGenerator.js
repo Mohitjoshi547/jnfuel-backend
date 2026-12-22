@@ -202,7 +202,7 @@ async function createCertificatePDF(application, frontendUrl) {
     y: 55,
     width: 240,
     fontSize: 24,
-    minFontSize: 13,
+    minFontSize: 24,
     color: "#17179a",
     align: "center",
     bold: true ,
