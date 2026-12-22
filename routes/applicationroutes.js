@@ -555,7 +555,62 @@ router.get("/", requireAdmin, async (req, res) => {
     });
   }
 });
+/* =====================================================
+   ADMIN
+   UPDATE APPLICATION STATUS
+===================================================== */
 
+router.patch("/:id/status", requireAdmin, async (req, res) => {
+  try {
+    const { status, newStatus } = req.body || {};
+    const updatedStatus = status || newStatus;
+
+    if (!updatedStatus) {
+      return res.status(400).json({
+        success: false,
+        message: "Application status required hai.",
+      });
+    }
+
+    if (!APPLICATION_STATUSES.includes(updatedStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application status.",
+      });
+    }
+
+    const application = await Application.findById(req.params.id);
+
+    if (!application) {
+      return res.status(404).json({
+        success: false,
+        message: "Application nahi mili.",
+      });
+    }
+
+    application.status = updatedStatus;
+
+    // Approved hone par certificate issue karo
+    if (updatedStatus === "Approved") {
+      await issueCertificate(application);
+    } else {
+      await application.save();
+    }
+
+    return res.json({
+      success: true,
+      message: `Application status ${updatedStatus} ho gaya.`,
+      application,
+    });
+  } catch (error) {
+    console.error("Status Update Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Application status update nahi ho saka.",
+    });
+  }
+});
 /* =====================================================
    ADMIN
    EDIT COMPLETE APPLICATION DETAILS
@@ -1254,7 +1309,6 @@ router.get("/:id", requireAdmin, async (req, res) => {
   }
 });
 
-
 /* =====================================================
    ADMIN
    EDIT COMPLETE APPLICATION DETAILS
@@ -1269,9 +1323,9 @@ router.patch(
     let oldPhotoPublicId = "";
 
     try {
-      const application = await Application.findById(
-        req.params.id
-      ).select("+aadhaarNumber");
+      const application = await Application.findById(req.params.id).select(
+        "+aadhaarNumber",
+      );
 
       if (!application) {
         return res.status(404).json({
@@ -1361,8 +1415,7 @@ router.patch(
       ===================================== */
 
       if (body.aadhaarNumber !== undefined) {
-        const aadhaar = String(body.aadhaarNumber)
-          .replace(/\D/g, "");
+        const aadhaar = String(body.aadhaarNumber).replace(/\D/g, "");
 
         if (aadhaar && !/^\d{12}$/.test(aadhaar)) {
           return res.status(400).json({
@@ -1379,12 +1432,7 @@ router.patch(
       ===================================== */
 
       if (body.businessModel !== undefined) {
-        const allowedModels = [
-          "FDP",
-          "Mini Pump",
-          "Bowser",
-          "",
-        ];
+        const allowedModels = ["FDP", "Mini Pump", "Bowser", ""];
 
         if (!allowedModels.includes(body.businessModel)) {
           return res.status(400).json({
@@ -1413,9 +1461,7 @@ router.patch(
 
         for (const field of addressFields) {
           if (address[field] !== undefined) {
-            application.address[field] = String(
-              address[field] || ""
-            ).trim();
+            application.address[field] = String(address[field] || "").trim();
           }
         }
       }
@@ -1436,9 +1482,7 @@ router.patch(
 
         for (const field of paymentStringFields) {
           if (payment[field] !== undefined) {
-            application.payment[field] = String(
-              payment[field] || ""
-            ).trim();
+            application.payment[field] = String(payment[field] || "").trim();
           }
         }
 
@@ -1478,12 +1522,7 @@ router.patch(
       const statusFields = {
         status: APPLICATION_STATUSES,
 
-        paymentStatus: [
-          "Pending",
-          "Submitted",
-          "Verified",
-          "Rejected",
-        ],
+        paymentStatus: ["Pending", "Submitted", "Verified", "Rejected"],
 
         documentStatus: [
           "Pending",
@@ -1500,9 +1539,7 @@ router.patch(
         ],
       };
 
-      for (const [field, allowedValues] of Object.entries(
-        statusFields
-      )) {
+      for (const [field, allowedValues] of Object.entries(statusFields)) {
         if (body[field] !== undefined) {
           if (!allowedValues.includes(body[field])) {
             return res.status(400).json({
@@ -1521,13 +1558,10 @@ router.patch(
 
       if (req.file) {
         // Purani photo ka ID pehle save karo
-        oldPhotoPublicId =
-          application.applicantPhoto?.publicId || "";
+        oldPhotoPublicId = application.applicantPhoto?.publicId || "";
 
         // Nayi photo Cloudinary par upload karo
-        uploadedPhoto = await uploadApplicantPhoto(
-          req.file.buffer
-        );
+        uploadedPhoto = await uploadApplicantPhoto(req.file.buffer);
 
         if (
           !uploadedPhoto ||
@@ -1557,14 +1591,9 @@ router.patch(
         oldPhotoPublicId !== uploadedPhoto.public_id
       ) {
         try {
-          await cloudinary.uploader.destroy(
-            oldPhotoPublicId
-          );
+          await cloudinary.uploader.destroy(oldPhotoPublicId);
         } catch (deleteError) {
-          console.error(
-            "Old applicant photo delete error:",
-            deleteError
-          );
+          console.error("Old applicant photo delete error:", deleteError);
         }
       }
 
@@ -1581,37 +1610,25 @@ router.patch(
         message: "Application details successfully update ho gayi hain.",
         application: response,
       });
-
     } catch (error) {
-      console.error(
-        "Edit application error:",
-        error
-      );
+      console.error("Edit application error:", error);
 
       // Save fail hone par nayi uploaded photo cleanup karo
       if (uploadedPhoto?.public_id) {
         try {
-          await cloudinary.uploader.destroy(
-            uploadedPhoto.public_id
-          );
+          await cloudinary.uploader.destroy(uploadedPhoto.public_id);
         } catch (cleanupError) {
-          console.error(
-            "New photo cleanup error:",
-            cleanupError
-          );
+          console.error("New photo cleanup error:", cleanupError);
         }
       }
 
       return res.status(500).json({
         success: false,
-        message:
-          error.message ||
-          "Application details update nahi ho sakin.",
+        message: error.message || "Application details update nahi ho sakin.",
       });
     }
-  }
+  },
 );
-
 
 /* =====================================================
    PUBLIC
